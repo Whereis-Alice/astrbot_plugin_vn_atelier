@@ -72,6 +72,11 @@ class AtelierRuntime:
             self.settings.schedule.push_time,
             self.settings.schedule.diagnostic_summary,
         )
+        logger.info(
+            "%s 每日推送全局排除项：%s",
+            _LOG,
+            self.settings.content_filter.summary,
+        )
         await self.http.initialize()
         await self.downloader.initialize()
         await self.cache.initialize()

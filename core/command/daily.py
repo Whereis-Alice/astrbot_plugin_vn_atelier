@@ -110,8 +110,23 @@ class DailyDigest(CalendarComposer):
     # -- 两种推送形态 ------------------------------------------------------- #
 
     async def _build_event_vn(self, date: Sequence[str], stamp: str) -> str:
-        vn, characters = await self.runtime.vndb.request_by_event_vn(date)
-        match = await self.runtime.bangumi.match_vn(vn)
+        if self.push_filter.enabled:
+            candidates = await self.runtime.vndb.request_event_vn_candidates(
+                date, limit=self.candidate_limit(1)
+            )
+            candidates, matches = await self.filter_works(candidates, label="精选纪念日作品")
+            if not candidates:
+                logger.info("%s 精选纪念日作品命中全局排除项，跳过该栏", _LOG)
+                return ""
+            vn = candidates[0]
+            characters = await self.runtime.vndb.request_event_vn_characters(vn.id)
+            characters = await self.filter_characters(
+                characters, works=[vn], label="精选纪念日角色"
+            )
+            match = matches.get(vn.id) or await self.runtime.bangumi.match_vn(vn)
+        else:
+            vn, characters = await self.runtime.vndb.request_by_event_vn(date)
+            match = await self.runtime.bangumi.match_vn(vn)
         subject = match.subject
         if subject and subject.summary:
             desc, previews = paragraphs(plain_markup(subject.summary))[:12], []
@@ -139,6 +154,15 @@ class DailyDigest(CalendarComposer):
 
     async def _build_event_cha(self, date: Sequence[str], stamp: str) -> str:
         characters, vns = await self.runtime.vndb.request_by_event_cha(date)
+        if self.push_filter.enabled:
+            original_vns = list(vns)
+            vns, _ = await self.filter_works(vns, label="精选生日来源作品")
+            characters = await self.filter_characters(
+                characters, works=original_vns, label="精选生日角色"
+            )
+            if not characters:
+                logger.info("%s 精选生日角色命中全局排除项，跳过该栏", _LOG)
+                return ""
         cards = await self.birthday_cards(characters, works=vns)
         if len(cards) == 1:
             data = feature(

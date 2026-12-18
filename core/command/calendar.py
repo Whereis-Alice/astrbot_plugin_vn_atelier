@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from astrbot.api import logger
 
 from ..service.bangumi import BangumiMatch
+from ..service.content_filter import PushContentFilter
 from ..types import CacheGroup, VndbCharacterResponse, VndbVnResponse
 from ..utils import brief, character_lines, paragraphs, plain_markup
 from ..utils.bangumi import bangumi_lines, match_lines, rating_data
@@ -18,6 +19,16 @@ from .base import Composer, card, dossier, section
 
 class CalendarComposer(Composer):
     """少量并发补充资料，失败保留 VNDB；不需要浏览器或额外常驻服务。"""
+
+    @property
+    def push_filter(self) -> PushContentFilter:
+        return PushContentFilter(self.settings.content_filter)
+
+    def candidate_limit(self, limit: int) -> int:
+        """启用排除项时多取候选，尽量补足用户设置的展示数量。"""
+        if not self.push_filter.enabled:
+            return limit
+        return min(100, max(limit, limit * 4))
 
     def vndb_picture(self, item: VndbVnResponse | VndbCharacterResponse) -> str:
         image = item.image
@@ -37,10 +48,84 @@ class CalendarComposer(Composer):
         unique = {work.id: work for work in works}
         return dict(await asyncio.gather(*(one(work) for work in unique.values())))
 
+    async def filter_works(
+        self,
+        works: Sequence[VndbVnResponse],
+        *,
+        label: str,
+    ) -> tuple[list[VndbVnResponse], dict[str, BangumiMatch]]:
+        """按 VNDB 和已关联的 Bangumi 资料过滤作品。"""
+        items = list(works)
+        if not self.push_filter.enabled or not items:
+            return items, {}
+        matches = await self.work_matches(items)
+        kept = [
+            work
+            for work in items
+            if not self.push_filter.work_excluded(work, matches[work.id].subject)
+        ]
+        logger.info(
+            "[Gal工房] %s应用全局排除项：过滤前 %s 部，保留 %s 部，排除 %s 部（%s）",
+            label,
+            len(items),
+            len(kept),
+            len(items) - len(kept),
+            self.settings.content_filter.summary,
+        )
+        return kept, matches
+
+    async def filter_characters(
+        self,
+        characters: Sequence[VndbCharacterResponse],
+        *,
+        works: Sequence[VndbVnResponse] = (),
+        label: str,
+    ) -> list[VndbCharacterResponse]:
+        """按角色自身和来源作品资料过滤生日角色。"""
+        items = list(characters)
+        if not self.push_filter.enabled or not items:
+            return items
+        related: dict[str, VndbVnResponse] = {work.id: work for work in works}
+        for character in items:
+            for ref in character.vns or []:
+                if ref.id not in related:
+                    related[ref.id] = VndbVnResponse(
+                        id=ref.id,
+                        title=ref.title or ref.alttitle or ref.id,
+                        alttitle=ref.alttitle,
+                        released=ref.released,
+                    )
+        matches = await self.work_matches(list(related.values()))
+        subjects = {identifier: match.subject for identifier, match in matches.items()}
+        kept = [
+            character
+            for character in items
+            if not self.push_filter.character_excluded(
+                character,
+                [related[ref.id] for ref in character.vns or [] if ref.id in related],
+                subjects,
+            )
+        ]
+        logger.info(
+            "[Gal工房] %s应用全局排除项：过滤前 %s 位，保留 %s 位，排除 %s 位（%s）",
+            label,
+            len(items),
+            len(kept),
+            len(items) - len(kept),
+            self.settings.content_filter.summary,
+        )
+        return kept
+
     async def daily_work_cards(
-        self, works: Sequence[VndbVnResponse], *, year: int, new: bool = False
+        self,
+        works: Sequence[VndbVnResponse],
+        *,
+        year: int,
+        new: bool = False,
+        matches: Mapping[str, BangumiMatch] | None = None,
     ) -> list[dict[str, Any]]:
-        matches = await self.work_matches(works)
+        if not matches:
+            matches = await self.work_matches(works)
 
         async def one(work: VndbVnResponse) -> dict[str, Any]:
             match = matches[work.id]
@@ -155,9 +240,13 @@ class CalendarComposer(Composer):
     ) -> dict[str, Any] | None:
         schedule = self.settings.schedule
         results = await asyncio.gather(
-            self.runtime.vndb.request_anniversaries(date, limit=schedule.anniversary_count),
+            self.runtime.vndb.request_anniversaries(
+                date, limit=self.candidate_limit(schedule.anniversary_count)
+            ),
             self.runtime.vndb.request_birthdays(
-                date, limit=schedule.birthday_count, exclude=exclude
+                date,
+                limit=self.candidate_limit(schedule.birthday_count),
+                exclude=exclude,
             ),
             return_exceptions=True,
         )
@@ -179,18 +268,24 @@ class CalendarComposer(Composer):
                 notes.append(f"{label}：数据源未返回条目。")
                 continue
             try:
-                cards = (
-                    await self.birthday_cards(result)
-                    if kind == "birthdays"
-                    else await self.daily_work_cards(result, year=int(date[0]))
-                )
+                if kind == "birthdays":
+                    items = await self.filter_characters(result, label=label)
+                    cards = await self.birthday_cards(items)
+                else:
+                    items, matches = await self.filter_works(result, label=label)
+                    cards = await self.daily_work_cards(
+                        items, year=int(date[0]), matches=matches
+                    )
             except Exception as error:
                 logger.warning("[Gal工房] %s清单组卡失败：%s", label, brief(error))
                 notes.append(f"{label}资料整理失败，其余栏目正常展示。")
                 continue
+            if not cards:
+                notes.append(f"{label}：命中全局排除项后没有可展示条目。")
+                continue
             block = section(
                 text=(
-                    f"{label} · 展示 {len(result)} {'位' if kind == 'birthdays' else '部'} · 上限 {limit}",
+                    f"{label} · 展示 {len(cards)} {'位' if kind == 'birthdays' else '部'} · 上限 {limit}",
                 ),
                 cards=cards,
             )
@@ -201,6 +296,10 @@ class CalendarComposer(Composer):
         notes.append(
             "日期名单来自 VNDB；作品资料优先 Bangumi，无法可靠关联时保留原资料。清单不按精选评分或性别过滤，数量受设置限制，不代表全站完整统计。"
         )
+        if self.push_filter.enabled:
+            notes.append(
+                f"已启用全局排除项：{self.settings.content_filter.summary}；排除项只影响每日推送及本简讯，不影响主动搜索。"
+            )
         if exclude:
             notes.append("已单独推送的精选寿星不在此重复列出。")
         return dossier(
@@ -217,7 +316,7 @@ class CalendarComposer(Composer):
             self.settings.schedule.new_release_count,
         )
         works = await self.runtime.vndb.request_new_releases(
-            date, limit=self.settings.schedule.new_release_count
+            date, limit=self.candidate_limit(self.settings.schedule.new_release_count)
         )
         if not works:
             logger.info(
@@ -225,15 +324,24 @@ class CalendarComposer(Composer):
                 "-".join(date),
             )
             return None
+        works, matches = await self.filter_works(works, label="今日新作")
+        if not works:
+            logger.info(
+                "[Gal工房] 今日新作：全局排除项过滤后没有可展示条目，跳过新作卡片（%s）",
+                self.settings.content_filter.summary,
+            )
+            return None
         logger.info(
             "[Gal工房] 今日新作：VNDB 首发日期=%s 返回 %s 部，开始补充资料并组卡",
             "-".join(date),
             len(works),
         )
-        cards = await self.daily_work_cards(works, year=int(date[0]), new=True)
+        cards = await self.daily_work_cards(
+            works, year=int(date[0]), new=True, matches=matches
+        )
         block = section(
             text=(
-                f"今日首次发售 · 展示 {len(works)} 部 · 上限 {self.settings.schedule.new_release_count}",
+                f"今日首次发售 · 展示 {len(cards)} 部 · 上限 {self.settings.schedule.new_release_count}",
             ),
             cards=cards,
         )
@@ -245,5 +353,12 @@ class CalendarComposer(Composer):
             notes=(
                 "以 VNDB 作品条目的首次发售日期为准，不是今日入库、补丁或移植发行清单；不设评分/票数门槛，尚无评分会明确标注。",
                 "日期可能是发行计划或尚未更新，不能据此确认已经上架；请以发行方公告为准。收录可能遗漏，简介最多展示 600 字，评分为查询时可取得的数据。",
+                *(
+                    (
+                        f"已启用全局排除项：{self.settings.content_filter.summary}；排除项只影响每日推送及本简讯，不影响主动搜索。",
+                    )
+                    if self.push_filter.enabled
+                    else ()
+                ),
             ),
         )

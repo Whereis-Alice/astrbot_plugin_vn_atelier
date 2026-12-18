@@ -149,8 +149,9 @@ class PushCommand(BaseCommand):
             hint = (
                 "" if schedule.use_subscription else "（注意：当前配置为按白名单推送，订阅不生效）"
             )
+            filter_hint = f"全局排除：{self.settings.content_filter.summary}。"
             yield self.text(
-                f"已订阅每日推送，计划每天 {schedule.push_time} 查询后分别发图。\n栏目：{self._columns()}。{hint}"
+                f"已订阅每日推送，计划每天 {schedule.push_time} 查询后分别发图。\n栏目：{self._columns()}。{filter_hint}{hint}"
                 if added
                 else "本会话已经订阅过了。"
             )
@@ -168,5 +169,6 @@ class PushCommand(BaseCommand):
             f"推送时间：{schedule.push_time}\n"
             f"推送模式：{mode}\n"
             f"推送栏目：{self._columns()}\n"
+            f"全局排除：{self.settings.content_filter.summary}\n"
             "发送「工房 推送 开启」或「工房 推送 关闭」调整。"
         )

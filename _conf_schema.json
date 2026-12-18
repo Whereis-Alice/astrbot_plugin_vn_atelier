@@ -436,6 +436,25 @@
       }
     }
   },
+  "filterSetting": {
+    "description": "推送内容过滤",
+    "hint": "对每日精选、今日清单和今日新作统一生效；也会用于「工房 简讯」和「工房 新作」预览。主动搜索不受影响。",
+    "type": "object",
+    "items": {
+      "excludeAI": {
+        "description": "排除 AI 相关内容",
+        "hint": "开启后会根据作品和 Bangumi 资料中的标题、简介、标签及制作信息过滤 AI、AIGC、生成式内容等相关条目。资料不完整时无法保证识别所有相关作品。",
+        "type": "bool",
+        "default": false
+      },
+      "excludeKeywords": {
+        "description": "全局排除关键词",
+        "hint": "每行一个，也支持逗号或分号分隔。命中作品标题、别名、简介、开发信息、Bangumi 标签或生日角色来源作品时，该条目不会进入推送；最多保存 100 项。",
+        "type": "list",
+        "default": []
+      }
+    }
+  },
   "cacheSetting": {
     "description": "缓存管理",
     "hint": "封面图会缓存到插件数据目录，重复查询无需再次联网。可用「工房 缓存」查看占用，「工房 缓存 清理」手动清空。",

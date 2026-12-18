@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
@@ -326,6 +327,27 @@ class ScheduleSettings:
 
 
 @dataclass(slots=True)
+class PushFilterSettings:
+    """每日推送的全局排除项。"""
+
+    exclude_ai: bool = False
+    exclude_keywords: tuple[str, ...] = ()
+
+    @property
+    def enabled(self) -> bool:
+        return self.exclude_ai or bool(self.exclude_keywords)
+
+    @property
+    def summary(self) -> str:
+        parts = []
+        if self.exclude_ai:
+            parts.append("AI相关")
+        if self.exclude_keywords:
+            parts.append(f"自定义关键词 {len(self.exclude_keywords)} 项")
+        return "、".join(parts) if parts else "未启用"
+
+
+@dataclass(slots=True)
 class CacheSettings:
     """图片缓存设置。"""
 
@@ -362,6 +384,7 @@ class Settings:
     event: EventSettings = field(default_factory=EventSettings)
     ranking: RankingSettings = field(default_factory=RankingSettings)
     schedule: ScheduleSettings = field(default_factory=ScheduleSettings)
+    content_filter: PushFilterSettings = field(default_factory=PushFilterSettings)
     cache: CacheSettings = field(default_factory=CacheSettings)
     limit: LimitSettings = field(default_factory=LimitSettings)
     warnings: tuple[str, ...] = ()
@@ -515,6 +538,12 @@ class Settings:
             push_list=push_list,
         )
 
+        filter_raw = _section(config, "filterSetting")
+        content_filter = PushFilterSettings(
+            exclude_ai=_as_bool(filter_raw.get("excludeAI"), False),
+            exclude_keywords=_parse_keywords(filter_raw.get("excludeKeywords")),
+        )
+
         cache_raw = _section(config, "cacheSetting")
         cache = CacheSettings(
             max_size_mb=_as_int(cache_raw.get("maxSizeMB"), 256, 0, 4096),
@@ -543,6 +572,7 @@ class Settings:
             event=event,
             ranking=ranking,
             schedule=schedule,
+            content_filter=content_filter,
             cache=cache,
             limit=limit,
             warnings=tuple(problems),
@@ -579,3 +609,11 @@ def _parse_push_list(raw: Sequence[str]) -> tuple[tuple[tuple[str, str], ...], l
             continue
         parsed.append((platform.strip(), session.strip()))
     return tuple(parsed), problems
+
+
+def _parse_keywords(raw: Any) -> tuple[str, ...]:
+    """解析排除关键词，支持配置界面的列表、换行、逗号和分号。"""
+    values: list[str] = []
+    for item in _as_list(raw):
+        values.extend(part.strip() for part in re.split(r"[\r\n,，;；]", item))
+    return tuple(dict.fromkeys(item for item in values if item))[:100]

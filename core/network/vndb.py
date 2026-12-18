@@ -322,36 +322,48 @@ class Vndb:
         self, date: Sequence[str]
     ) -> tuple[VndbVnResponse, list[VndbCharacterResponse]]:
         """挑出当天最值得推送的一部纪念日作品，并附带其主要角色。"""
+        candidates = await self.request_event_vn_candidates(date, limit=1)
+        if not candidates:
+            raise NoResultException(CommandType.EVENT_TIMED, "/".join(date))
+        vn = candidates[0]
+        return vn, await self.request_event_vn_characters(vn.id)
+
+    async def request_event_vn_candidates(
+        self, date: Sequence[str], *, limit: int = 1
+    ) -> list[VndbVnResponse]:
+        """取得精选纪念日作品候选，供推送过滤后再挑选。"""
         released = self._released_filters(date)
         if not released:
-            raise NoResultException(CommandType.EVENT_TIMED, "/".join(date))
+            return []
         content = self._settings.schedule.content
         scope: list[Any] = ["or", *released]
         payload = {
             "filters": scope if content != "c" else ["and", scope, ["votecount", ">", 50]],
             "fields": VNDB_FIELDS["vn"],
-            "results": 1,
+            "results": max(1, min(limit, _MAX_RESULTS)),
             "sort": "votecount" if content == "b" else "rating",
             "reverse": True,
         }
         results = await self._results_or_empty("vn", payload)
-        if not results:
-            raise NoResultException(CommandType.EVENT_TIMED, "/".join(date))
-        vn = VndbVnResponse.model_validate(results[0])
+        return [VndbVnResponse.model_validate(item) for item in results]
 
+    async def request_event_vn_characters(
+        self, vn_id: str
+    ) -> list[VndbCharacterResponse]:
+        """取得一部作品的主要角色，用于精选纪念日卡片。"""
         characters = await self._results_or_empty(
             "character",
             {
                 "filters": [
                     "and",
-                    ["vn", "=", ["id", "=", vn.id]],
+                    ["vn", "=", ["id", "=", vn_id]],
                     ["or", ["role", "=", "main"], ["role", "=", "primary"]],
                 ],
                 "fields": VNDB_FIELDS["character_event"],
                 "results": _EVENT_RESULTS,
             },
         )
-        return vn, [VndbCharacterResponse.model_validate(item) for item in characters]
+        return [VndbCharacterResponse.model_validate(item) for item in characters]
 
     async def request_by_event_cha(
         self, date: Sequence[str]
