@@ -10,7 +10,7 @@ from unittest.mock import AsyncMock, patch
 from astrbot.api import message_components as comp
 from astrbot.api.event import MessageEventResult
 from test_daily import ROOT, Settings, Tips, module
-from test_regressions import main, parse
+from test_regressions import main, parse, pool
 
 dispatch = module("dispatch")
 Choices = module("service.choices").Choices
@@ -191,6 +191,91 @@ class TestPipeline(unittest.IsolatedAsyncioTestCase):
             await self.pub.run()
         factory.assert_not_called()
         self.assertIn("未查询内容", logger.info.call_args[0][0])
+
+    async def test_calendar_failure_can_retry_while_an_empty_day_is_final(self):
+        self.rt.vndb = SimpleNamespace(
+            request_anniversaries=AsyncMock(side_effect=TimeoutError()),
+            request_birthdays=AsyncMock(side_effect=TimeoutError()),
+        )
+        await self.pub.save(TARGET, dispatch.Policy("07:00", ("calendar",)))
+        await self.pub.run()
+        row = (await self.db.query("SELECT state FROM deliveries"))[0]
+        self.assertEqual(row["state"], "failed")
+        self.rt.vndb.request_birthdays.side_effect = None
+        self.rt.vndb.request_birthdays.return_value = []
+        await self.pub.run(target=TARGET, only="calendar")
+        row = (await self.db.query("SELECT state FROM deliveries"))[0]
+        self.assertEqual(row["state"], "failed")
+        self.rt.vndb.request_anniversaries.side_effect = None
+        self.rt.vndb.request_anniversaries.return_value = []
+        await self.pub.run(target=TARGET, only="calendar")
+        await self.pub.run(target=TARGET, only="calendar")
+        row = (await self.db.query("SELECT state,tries FROM deliveries"))[0]
+        self.assertEqual((row["state"], row["tries"]), ("empty", 3))
+        self.context.send_message.assert_not_awaited()
+
+    async def test_no_featured_match_is_empty_and_does_not_enable_retry(self):
+        types = module("types")
+        no_results = types.NoResultException(types.CommandType.EVENT_TIMED, "01-01")
+        self.rt.vndb = SimpleNamespace(
+            request_by_event_vn=AsyncMock(side_effect=no_results),
+            request_by_event_cha=AsyncMock(side_effect=no_results),
+        )
+        await self.pub.save(TARGET, dispatch.Policy("07:00", ("anniversary", "birthday")))
+        await self.pub.run()
+        rows = await self.db.query("SELECT state FROM deliveries")
+        self.assertEqual([r["state"] for r in rows], ["empty", "empty"])
+        self.context.send_message.assert_not_awaited()
+
+    async def test_digest_does_not_query_disabled_sections_or_hide_an_outage(self):
+        self.rt.vndb = SimpleNamespace(
+            request_anniversaries=AsyncMock(return_value=[]),
+            request_birthdays=AsyncMock(side_effect=TimeoutError()),
+        )
+        await self.pub.save(TARGET, dispatch.Policy("07:00", ("birthday",), short=True))
+        await self.pub.run()
+        self.rt.vndb.request_anniversaries.assert_not_awaited()
+        row = (await self.db.query("SELECT state FROM deliveries"))[0]
+        self.assertEqual(row["state"], "failed")
+        self.context.send_message.assert_not_awaited()
+
+    async def test_full_calendar_falls_back_to_one_image_with_all_reply_numbers(self):
+        rt = pool()
+        rt.resources, rt.choices = self.rt.resources, self.rt.choices
+        rt.settings.translation.enabled = True
+        rt.settings.translation.providers = ("one", "two")
+        providers = SimpleNamespace(llm_generate=AsyncMock(side_effect=TimeoutError()))
+        rt.translator = Translator(providers, rt.settings.translation, self.db)
+        edition = dispatch.Edition(rt, dispatch.Policy("07:00", ("calendar",)))
+        data = await edition.calendar_data(["2027", "01", "01"], "2027年1月1日")
+        self.assertEqual([len(s["cards"]) for s in data["sections"]], [12, 12])
+        data["sections"][0]["cards"][0]["subtitle"] = "雪の降る日"
+        with (
+            patch.object(dispatch.Renderer, "_shoot", AsyncMock(side_effect=TimeoutError())),
+            patch.object(output, "_paint", wraps=output._paint) as paint,
+        ):
+            frame = await edition.render(dispatch.Layout.DOSSIER, data)
+        self.assertTrue(frame.fallback)
+        self.assertIsInstance(frame.image, comp.Image)
+        self.assertEqual(providers.llm_generate.await_count, 2)
+        self.assertEqual(len(frame.sheet.picks), 24)
+        lines = paint.call_args.args[-1]
+        self.assertIn(frame.sheet.code + "-1", lines[1])
+        numbered = [line for line in lines if line[:2].isdigit() and line[2] == " "]
+        self.assertEqual([s[:2] for s in numbered], [f"{i:02d}" for i in range(1, 25)])
+        self.assertIn("雪の降る日", numbered[0])
+        await self.pub.send(TARGET, frame)
+        self.assertEqual(len(self.context.send_message.await_args.args[1].chain), 1)
+        self.assertEqual(self.rt.choices.resolve(event(), "24")[0], frame.sheet.picks[-1])
+
+    async def test_calendar_empty_after_composition_error_is_retryable(self):
+        rt = pool()
+        rt.resources = self.rt.resources
+        edition = dispatch.Edition(rt, dispatch.Policy("07:00", ("calendar",)))
+        edition.daily_work_cards = AsyncMock(side_effect=RuntimeError())
+        edition.birthday_cards = AsyncMock(side_effect=RuntimeError())
+        with self.assertRaises(Tips):
+            await edition.make("calendar", "2027-01-01")
 
     async def test_policy_grouping_and_isolation(self):
         self.rt.subscription.targets.return_value = [TARGET, "a:GroupMessage:2", "b:GroupMessage:3"]

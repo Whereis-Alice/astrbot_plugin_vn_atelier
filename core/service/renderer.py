@@ -259,8 +259,12 @@ class Renderer:
         blocks: list[str] = []
 
         header = [str(data[key]) for key in ("title", "subtitle") if data.get(key)]
+        if data.get("number") and header:
+            header[-1] = f"{data['number']}  {header[-1]}"
         if header:
             blocks.append("\n".join(header))
+        if data.get("ticket"):
+            blocks.append(f"{data['action_line']}\n工房 看 {data['ticket']}-1")
 
         hero = data.get("hero")
         if isinstance(hero, Mapping) and hero.get("text"):
@@ -303,7 +307,5 @@ class Renderer:
             if data.get(key):
                 blocks.append("\n".join(str(item) for item in data[key]))
 
-        if data.get("ticket"):
-            blocks.append(f"{data['action_line']}\n工房 看 {data['ticket']}-1")
         text = "\n\n".join(block for block in blocks if block.strip())
         return text or "暂无可展示的内容。"

@@ -29,7 +29,7 @@ from astrbot.api.event import AstrMessageEvent, MessageEventResult
 from ..runtime import AtelierRuntime
 from ..service.bangumi import BangumiMatch
 from ..service.choices import Sheet
-from ..service.output import is_qq, note, shelf_card
+from ..service.output import fallback_card, is_qq, note, shelf_card
 from ..settings import Settings
 from ..types import (
     LAYOUT_OF_COMMAND,
@@ -494,7 +494,7 @@ class BaseCommand(Composer, ABC):
             url = await self.render(layout or self.layout, data, options=options)
         except RenderException as error:
             if is_qq(self.event):
-                return self.event.chain_result([await note(self.runtime.renderer.plain_text(data))])
+                return self.event.chain_result([await fallback_card(self.runtime.renderer, data)])
             if not self.settings.basic.text_fallback:
                 raise
             logger.warning("%s 渲染失败，降级为纯文本：%s", _LOG, error.message)

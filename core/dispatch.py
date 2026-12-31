@@ -19,10 +19,10 @@ from astrbot.api.event import MessageChain
 from .command.base import dossier, section
 from .command.daily import DailyDigest
 from .service.choices import Sheet
-from .service.output import note, onebot
+from .service.output import fallback_card, note, onebot
 from .service.releases import describe, stamp_label
 from .service.renderer import Renderer
-from .types import Layout, Theme
+from .types import Layout, NoResultException, Theme
 
 COLUMNS = ("anniversary", "birthday", "calendar", "new")
 NAMES = {
@@ -132,32 +132,32 @@ class Edition(DailyDigest):
             return Frame(image, sheet)
         except Exception as error:
             logger.warning("[Gal工房] 早报改用本地图片（%s）", type(error).__name__)
-            return Frame(
-                await note(self.runtime.renderer.plain_text(data), "今日简讯"), sheet, True
-            )
+            return Frame(await fallback_card(self.runtime.renderer, data, "今日简讯"), sheet, True)
 
     async def summary(self, date, stamp):
         s = self.settings.schedule
         s.anniversary_count = s.birthday_count = 1
         s.new_release_count = min(3, s.new_release_count)
         columns = self.policy.columns
-        calendar = bool(set(columns) & {"anniversary", "calendar", "birthday"})
+        kinds = set()
+        if "calendar" in columns or "anniversary" in columns:
+            kinds.add("anniversaries")
+        if "calendar" in columns or "birthday" in columns:
+            kinds.add("birthdays")
         calls = []
-        if calendar:
-            calls.append(self.calendar_data(date, stamp))
+        if kinds:
+            calls.append(self.calendar_data(date, stamp, kinds=kinds))
         if "new" in columns:
             calls.append(self.new_release_data(date, stamp))
         results = await asyncio.gather(*calls, return_exceptions=True)
         groups = []
         for obj in results:
+            if isinstance(obj, asyncio.CancelledError):
+                raise obj
             if not isinstance(obj, dict):
                 continue
             for part in obj["sections"]:
                 kind = part["kind"]
-                if kind == "birthdays" and not ({"birthday", "calendar"} & set(columns)):
-                    continue
-                if kind == "anniversaries" and not ({"anniversary", "calendar"} & set(columns)):
-                    continue
                 cards = part.get("cards", [])
                 for c in cards:
                     c["desc"] = [x for x in c.get("desc", []) if not x.startswith("http")][:2]
@@ -192,7 +192,11 @@ class Edition(DailyDigest):
             "new": self._build_new_releases,
             "digest": self.summary,
         }[column]
-        return await builder(date, stamp)
+        try:
+            return await builder(date, stamp)
+        except NoResultException:
+            # 精选查询用异常表示当天没有符合筛选条件的作品或角色。
+            return None
 
 
 class Publisher:

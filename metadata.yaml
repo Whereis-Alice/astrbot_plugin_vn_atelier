@@ -2,7 +2,7 @@ name: astrbot_plugin_vn_atelier
 display_name: Gal工房
 desc: 在 QQ 里找 Galgame、查评分与中文版本，通过引用图片标记想玩。连接 Playnite 查看个人游戏库、最近游玩与本周时长，支持发行提醒、分群推送、多模型翻译和七套卡片主题。
 short_desc: 图卡选作、Playnite 书架、版本提醒与分群翻译早报
-version: v5.0.1
+version: v5.0.2
 author: Whereis-Alice
 repo: https://github.com/Whereis-Alice/astrbot_plugin_vn_atelier
 astrbot_version: ">=4.16,<5"

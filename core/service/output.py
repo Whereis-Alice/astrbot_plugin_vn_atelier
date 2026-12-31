@@ -51,16 +51,19 @@ def _lines(draw, text, font, max_width, limit=46):
     return result
 
 
-def _paint(text: str, title: str, qr: bool, week: list | None) -> bytes:
+def _paint(
+    text: str, title: str, qr: bool, week: list | None, index: list[str] | None = None
+) -> bytes:
     """Private text never goes to a remote HTML renderer or translation provider."""
     width = 1000
     body, heading, tiny = _font(29), _font(40, True), _font(21)
     copy = text[:4800].strip() or "暂无记录"
     dummy = ImageDraw.Draw(Image.new("RGB", (2, 2)))
-    lines = _lines(dummy, copy, body, 864)
+    lines = index[:128] if index else _lines(dummy, copy, body, 864)
     urls = re.findall(r"https?://[^\s<>「」】]+", copy)[:3] if qr else []
     graph = 170 if week else 0
-    height = 235 + len(lines) * 48 + (252 if urls else 0) + graph
+    step = 60 if index else 48
+    height = 235 + len(lines) * step + (252 if urls else 0) + graph
     canvas = Image.new("RGB", (width, height), "#fbf6ef")
     draw = ImageDraw.Draw(canvas)
     for y in range(138):
@@ -88,7 +91,7 @@ def _paint(text: str, title: str, qr: bool, week: list | None) -> bytes:
         font=tiny,
         fill="#f0c9ad",
     )
-    draw.text((57, 56), title[:22], font=heading, fill="#fff9ef")
+    draw.text((57, 56), _fit(draw, title, heading, 712), font=heading, fill="#fff9ef")
     if week:
         peak = max(max(week), 1)
         for i, value in enumerate(week[:7]):
@@ -109,7 +112,34 @@ def _paint(text: str, title: str, qr: bool, week: list | None) -> bytes:
                     fill="#9f5260",
                 )
     for i, line in enumerate(lines):
-        y = 164 + i * 48 + graph
+        y = 164 + i * step + graph
+        if index:
+            match = re.match(r"^(\d{2,3}|·)  (.*)", line)
+            if match:
+                number, label = match.groups()
+                label, _, detail = label.partition("   /   ")
+                draw.rounded_rectangle((45, y - 4, 955, y + 49), radius=12, fill="#fffefd")
+                draw.rounded_rectangle((57, y + 2, 117, y + 43), radius=9, fill="#f1e1e8")
+                draw.text((87, y + 22), number, font=tiny, fill="#884560", anchor="mm")
+                side = _fit(draw, detail, tiny, 267)
+                space = 785 - draw.textlength(side, font=tiny)
+                draw.text(
+                    (138, y + 21),
+                    _fit(draw, label, body, space),
+                    font=body,
+                    fill="#302d4e",
+                    anchor="lm",
+                )
+                draw.text((938, y + 22), side, font=tiny, fill="#785575", anchor="rm")
+            else:
+                draw.text(
+                    (58, y + 20),
+                    _fit(draw, line, body, 882),
+                    font=body,
+                    fill="#68435c" if i < 2 else "#3c385a",
+                    anchor="lm",
+                )
+            continue
         draw.text(
             (58, y),
             line,
@@ -129,7 +159,9 @@ def _paint(text: str, title: str, qr: bool, week: list | None) -> bytes:
         except (ImportError, ValueError, OverflowError):
             logger.debug("[Gal工房] 二维码不可用，保留图片中的链接")
     draw.line((58, height - 57, 942, height - 57), fill="#d8c7ba", width=2)
-    draw.text((58, height - 47), "✦  工房 帮助", font=tiny, fill="#805465")
+    y = height - 33
+    draw.polygon([(58, y), (67, y - 12), (76, y), (67, y + 12)], fill="#ae7080")
+    draw.text((87, height - 47), "工房 帮助", font=tiny, fill="#805465")
     draw.text(
         (940, height - 47), "VISUAL NOVEL   /   LETTER", font=tiny, fill="#805465", anchor="ra"
     )
@@ -140,6 +172,42 @@ def _paint(text: str, title: str, qr: bool, week: list | None) -> bytes:
 
 async def note(text: str, title: str = "Gal 工房", *, qr=False, week=None):
     return comp.Image.fromBytes(await asyncio.to_thread(_paint, text, title, qr, week))
+
+
+def _compact_index(data: dict) -> list[str]:
+    """Keep numbered choices paired with the same objects when the HTML service is down."""
+    groups = [*data.get("sections", []), data]
+    if (
+        data.get("main_image") is not None
+        or sum(len(group.get("cards", [])) for group in groups) < 4
+    ):
+        return []
+    rows = []
+    if data.get("ticket"):
+        rows.extend([data["action_line"], f"无法引用时发送「工房 看 {data['ticket']}-1」"])
+    if data.get("subtitle") and not data.get("sections"):
+        rows.append(f"{data.get('number', '')}  {data['subtitle']}".strip())
+    for group in groups:
+        header = group.get("header") or {}
+        if header:
+            rows.append("  /  ".join(header.get("text", [])))
+        for item in group.get("cards", []):
+            number = item.get("number", "·")
+            title = item.get("subtitle") or item.get("ref") or "未命名"
+            detail = item.get("work_title") if item.get("image_top") else item.get("badge")
+            if not detail:
+                detail = item.get("ref") or ""
+            rows.append(f"{number}  {title}" + (f"   /   {detail}" if detail else ""))
+    rows.extend(s for s in data.get("notes", []) if "失败" in s or "暂未能查询" in s)
+    return rows
+
+
+async def fallback_card(renderer, data: dict, title: str = "Gal 工房"):
+    index = _compact_index(data)
+    if not index:
+        return await note(renderer.plain_text(data), title)
+    png = await asyncio.to_thread(_paint, "", data.get("title") or title, False, None, index)
+    return comp.Image.fromBytes(png)
 
 
 def is_qq(event):

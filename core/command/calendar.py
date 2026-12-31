@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from typing import Any
 
 from astrbot.api import logger
 
 from ..service.bangumi import BangumiMatch
 from ..service.content_filter import PushContentFilter
-from ..types import CacheGroup, VndbCharacterResponse, VndbVnResponse
+from ..types import CacheGroup, Tips, VndbCharacterResponse, VndbVnResponse
 from ..utils import brief, character_lines, paragraphs, plain_markup
 from ..utils.bangumi import bangumi_lines, match_lines, rating_data
 from ..utils.text import clip
@@ -257,31 +257,41 @@ class CalendarComposer(Composer):
         return list(await asyncio.gather(*(one(character) for character in characters)))
 
     async def calendar_data(
-        self, date: Sequence[str], stamp: str, *, exclude: Sequence[str] = ()
+        self,
+        date: Sequence[str],
+        stamp: str,
+        *,
+        exclude: Sequence[str] = (),
+        kinds: Collection[str] = ("anniversaries", "birthdays"),
     ) -> dict[str, Any] | None:
         schedule = self.settings.schedule
+        queries = {}
+        if "anniversaries" in kinds:
+            limit = schedule.anniversary_count
+            queries["anniversaries"] = (
+                "作品发布纪念日",
+                limit,
+                self.runtime.vndb.request_anniversaries(date, limit=self.candidate_limit(limit)),
+            )
+        if "birthdays" in kinds:
+            limit = schedule.birthday_count
+            queries["birthdays"] = (
+                "其他角色生日" if exclude else "角色生日",
+                limit,
+                self.runtime.vndb.request_birthdays(
+                    date, limit=self.candidate_limit(limit), exclude=exclude
+                ),
+            )
         results = await asyncio.gather(
-            self.runtime.vndb.request_anniversaries(
-                date, limit=self.candidate_limit(schedule.anniversary_count)
-            ),
-            self.runtime.vndb.request_birthdays(
-                date,
-                limit=self.candidate_limit(schedule.birthday_count),
-                exclude=exclude,
-            ),
-            return_exceptions=True,
+            *(request for _, _, request in queries.values()), return_exceptions=True
         )
         blocks, notes = [], []
-        for label, result, limit, kind in zip(
-            ("作品发布纪念日", "其他角色生日" if exclude else "角色生日"),
-            results,
-            (schedule.anniversary_count, schedule.birthday_count),
-            ("anniversaries", "birthdays"),
-            strict=True,
-        ):
+        failure: BaseException | None = None
+        for (kind, (label, limit, _)), result in zip(queries.items(), results, strict=True):
             if isinstance(result, BaseException):
                 if isinstance(result, asyncio.CancelledError):
                     raise result
+                failure = result
                 logger.warning("[Gal工房] %s清单查询失败：%s", label, brief(result))
                 notes.append(f"{label}暂未能查询，其余栏目正常展示。")
                 continue
@@ -298,6 +308,7 @@ class CalendarComposer(Composer):
                         items[:limit], year=int(date[0]), matches=matches
                     )
             except Exception as error:
+                failure = error
                 logger.warning("[Gal工房] %s清单组卡失败：%s", label, brief(error))
                 notes.append(f"{label}资料整理失败，其余栏目正常展示。")
                 continue
@@ -313,6 +324,8 @@ class CalendarComposer(Composer):
             block["kind"] = kind
             blocks.append(block)
         if not blocks:
+            if failure is not None:
+                raise Tips("今日清单暂时无法生成，请稍后重试。") from failure
             return None
         notes.append(
             "日期名单来自 VNDB；作品资料优先 Bangumi，无法可靠关联时保留原资料。清单不按精选评分或性别过滤，数量受设置限制，不代表全站完整统计。"
