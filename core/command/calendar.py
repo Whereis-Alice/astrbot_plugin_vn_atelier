@@ -30,20 +30,15 @@ class CalendarComposer(Composer):
             return limit
         return min(100, max(limit, limit * 4))
 
-    def vndb_picture(self, item: VndbVnResponse | VndbCharacterResponse) -> str:
-        image = item.image
-        if image is None:
-            return ""
-        if not self.settings.safety.enable_nsfw and image.sexual != 0:
-            return ""
-        return image.url
-
     async def work_matches(self, works: Sequence[VndbVnResponse]) -> dict[str, BangumiMatch]:
         semaphore = asyncio.Semaphore(2)
 
         async def one(work: VndbVnResponse) -> tuple[str, BangumiMatch]:
             async with semaphore:
-                return work.id, await self.runtime.bangumi.match_vn(work)
+                try:
+                    return work.id, await asyncio.wait_for(self.runtime.bangumi.match_vn(work), 8)
+                except (TimeoutError, asyncio.TimeoutError):
+                    return work.id, BangumiMatch(status="timeout")
 
         unique = {work.id: work for work in works}
         return dict(await asyncio.gather(*(one(work) for work in unique.values())))
@@ -53,23 +48,34 @@ class CalendarComposer(Composer):
         works: Sequence[VndbVnResponse],
         *,
         label: str,
+        limit: int = 0,
     ) -> tuple[list[VndbVnResponse], dict[str, BangumiMatch]]:
         """按 VNDB 和已关联的 Bangumi 资料过滤作品。"""
         items = list(works)
         if not self.push_filter.enabled or not items:
             return items, {}
-        matches = await self.work_matches(items)
-        kept = [
-            work
-            for work in items
-            if not self.push_filter.work_excluded(work, matches[work.id].subject)
-        ]
+        matches = {}
+        kept = []
+        checked = 0
+        batch_size = min(limit, 6) if limit else 6
+        for start in range(0, len(items), batch_size):
+            batch = items[start : start + batch_size]
+            checked += len(batch)
+            candidates = [work for work in batch if not self.push_filter.work_excluded(work)]
+            matches.update(await self.work_matches(candidates))
+            kept.extend(
+                work
+                for work in candidates
+                if not self.push_filter.work_excluded(work, matches[work.id].subject)
+            )
+            if limit and len(kept) >= limit:
+                break
         logger.info(
             "[Gal工房] %s应用全局排除项：过滤前 %s 部，保留 %s 部，排除 %s 部（%s）",
             label,
-            len(items),
+            checked,
             len(kept),
-            len(items) - len(kept),
+            checked - len(kept),
             self.settings.content_filter.summary,
         )
         return kept, matches
@@ -80,11 +86,23 @@ class CalendarComposer(Composer):
         *,
         works: Sequence[VndbVnResponse] = (),
         label: str,
+        limit: int = 0,
     ) -> list[VndbCharacterResponse]:
         """按角色自身和来源作品资料过滤生日角色。"""
         items = list(characters)
         if not self.push_filter.enabled or not items:
             return items
+        if limit and len(items) > limit:
+            picked = []
+            for i in range(0, len(items), min(6, limit)):
+                picked.extend(
+                    await self.filter_characters(
+                        items[i : i + min(6, limit)], works=works, label=label
+                    )
+                )
+                if len(picked) >= limit:
+                    break
+            return picked[:limit]
         related: dict[str, VndbVnResponse] = {work.id: work for work in works}
         for character in items:
             for ref in character.vns or []:
@@ -176,6 +194,7 @@ class CalendarComposer(Composer):
             return card(
                 image=image,
                 subtitle=title,
+                ref=work.id,
                 desc=lines,
                 badge="今日首发条目" if new else f"发布 {age} 周年",
                 ratings=ratings,
@@ -229,6 +248,8 @@ class CalendarComposer(Composer):
             return card(
                 image=image,
                 subtitle=bgm.display_name if bgm else character.display_name,
+                ref=refs[0].id if len(refs) == 1 else "",
+                work_title=refs[0].title if len(refs) == 1 else "",
                 desc=lines,
                 image_top=True,
             )
@@ -269,12 +290,12 @@ class CalendarComposer(Composer):
                 continue
             try:
                 if kind == "birthdays":
-                    items = await self.filter_characters(result, label=label)
-                    cards = await self.birthday_cards(items)
+                    items = await self.filter_characters(result, label=label, limit=limit)
+                    cards = await self.birthday_cards(items[:limit])
                 else:
-                    items, matches = await self.filter_works(result, label=label)
+                    items, matches = await self.filter_works(result, label=label, limit=limit)
                     cards = await self.daily_work_cards(
-                        items, year=int(date[0]), matches=matches
+                        items[:limit], year=int(date[0]), matches=matches
                     )
             except Exception as error:
                 logger.warning("[Gal工房] %s清单组卡失败：%s", label, brief(error))
@@ -324,7 +345,10 @@ class CalendarComposer(Composer):
                 "-".join(date),
             )
             return None
-        works, matches = await self.filter_works(works, label="今日新作")
+        works, matches = await self.filter_works(
+            works, label="今日新作", limit=self.settings.schedule.new_release_count
+        )
+        works = works[: self.settings.schedule.new_release_count]
         if not works:
             logger.info(
                 "[Gal工房] 今日新作：全局排除项过滤后没有可展示条目，跳过新作卡片（%s）",
@@ -336,9 +360,7 @@ class CalendarComposer(Composer):
             "-".join(date),
             len(works),
         )
-        cards = await self.daily_work_cards(
-            works, year=int(date[0]), new=True, matches=matches
-        )
+        cards = await self.daily_work_cards(works, year=int(date[0]), new=True, matches=matches)
         block = section(
             text=(
                 f"今日首次发售 · 展示 {len(cards)} 部 · 上限 {self.settings.schedule.new_release_count}",

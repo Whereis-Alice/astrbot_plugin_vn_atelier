@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="color-scheme" content="light" />
+    <title>Gal 工房 · 个人游戏库</title>
+    <link rel="stylesheet" href="./atelier.css" />
+    <script src="./atelier.js" defer></script>
+  </head>
+  <body>
+    <div id="app">
+      <aside id="rail">
+        <button class="brand" data-page="home" aria-label="回到工房首页">
+          <svg viewBox="0 0 50 50" aria-hidden="true" fill="none">
+            <path d="M25 4C21 16 18 20 4 25Q21 29 25 46C29 32 32 29 46 25Q29 20 25 4Z" fill="#65518e" />
+            <path d="M15 7C10 22 17 35 38 40C25 44 6 29 15 7" fill="#efa07b" />
+            <path d="M25 17Q23 23 18 25Q23 26 25 33Q27 27 32 25Q27 23 25 17" fill="#fff4dc" />
+            <path d="M40 3Q39 9 33 10Q39 11 40 17Q41 11 47 10Q41 9 40 3" fill="#dc805e" />
+          </svg>
+          <span>Gal 工房<small>VN ATELIER</small></span>
+        </button>
+        <nav aria-label="工房导览" id="nav"></nav>
+        <div id="footnote"></div>
+      </aside>
+      <div id="canvas">
+        <header>
+          <div class="headlabel">
+            <button id="menu" class="bare" aria-label="打开导航"></button
+            ><strong id="where">工房首页</strong><span id="whereEN">OVERVIEW</span>
+          </div>
+          <div class="actions">
+            <button class="find" data-action="search" aria-label="搜索与添加作品">
+              <span id="searchIcon"></span><span class="searchText">搜索作品或编号</span><kbd>/</kbd>
+            </button>
+            <button
+              class="bare"
+              data-action="refresh"
+              aria-label="刷新数据"
+              title="刷新数据"
+              id="refresh"
+            ></button>
+            <button
+              class="bare"
+              data-action="guide"
+              aria-label="指令速查"
+              title="指令速查"
+              id="help"
+            ></button>
+          </div>
+        </header>
+        <main id="surface" tabindex="-1"><section class="loading">正在打开工房…</section></main>
+      </div>
+    </div>
+    <button id="shade" aria-label="收起导航" hidden></button>
+    <dialog id="sheet" aria-labelledby="sheetTitle">
+      <div id="dialogHead"></div>
+      <div id="dialogBody"></div>
+    </dialog>
+    <div id="toast" role="status" aria-live="polite" hidden></div>
+  </body>
+</html>

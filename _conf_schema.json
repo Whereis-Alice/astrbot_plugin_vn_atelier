@@ -3,6 +3,11 @@
     "description": "通用设置",
     "type": "object",
     "items": {
+      "enableResources": {
+        "description": "启用 TouchGal 资源查询与补充资料",
+        "type": "bool",
+        "default": true
+      },
       "requestRetries": {
         "description": "单次请求最大尝试次数",
         "hint": "图片或数据经常下载失败时可以适当调高。每次重试都会等待递增的间隔，调得过高会明显拉长响应时间。",
@@ -66,7 +71,7 @@
       },
       "textFallback": {
         "description": "渲染失败时退回纯文本",
-        "hint": "强烈建议保持开启。图片渲染依赖 AstrBot 的截图服务，一旦不可用，插件会把同样的内容用纯文本发出来，而不是直接报错。",
+        "hint": "QQ 使用本地简图。其他平台可在 AstrBot 截图服务不可用时改发文字。",
         "type": "bool",
         "default": true
       }
@@ -79,13 +84,16 @@
     "items": {
       "theme": {
         "description": "配色主题",
-        "hint": "星夜=深蓝夜空，樱色=淡粉暖调，青瓷=素雅冷绿，墨影=高对比黑金。",
+        "hint": "星夜、樱色、青瓷、墨影沿用经典布局。暮海站以站台风景为背景，纸上映画采用杂志分栏，夜场票根使用胶片与票根。可在工房管理页预览。",
         "type": "string",
         "options": [
           "starlit-星夜",
           "sakura-樱色",
           "celadon-青瓷",
-          "noir-墨影"
+          "noir-墨影",
+          "seaside-暮海站",
+          "folio-纸上映画",
+          "cinema-夜场票根"
         ],
         "default": "starlit-星夜"
       },
@@ -441,6 +449,12 @@
     "hint": "对每日精选、今日清单和今日新作统一生效；也会用于「工房 简讯」和「工房 新作」预览。主动搜索不受影响。",
     "type": "object",
     "items": {
+      "excludeGenerated": {
+        "description": "排除明确提到生成式素材的记录",
+        "hint": "按资料关键词识别。如需保留 AI 题材，请关闭下面的宽泛排除。资料不全时可能漏判。",
+        "type": "bool",
+        "default": false
+      },
       "excludeAI": {
         "description": "排除 AI 相关内容",
         "hint": "开启后会根据作品和 Bangumi 资料中的标题、简介、标签及制作信息过滤 AI、AIGC、生成式内容等相关条目。资料不完整时无法保证识别所有相关作品。",
@@ -512,7 +526,7 @@
       },
       "enableLlmTools": {
         "description": "开放给大模型调用",
-        "hint": "开启后注册作品、Bangumi、角色、厂商四个查询工具，返回文字资料，不自动发卡片。保存后重载本插件；模型须支持工具调用，且当前人格允许使用。详细说明见 docs/llm-tools.md。会增加模型的上下文开销。",
+        "hint": "开启后注册作品、Bangumi、角色、厂商、选作与中文发行六个查询工具，返回文字资料，不自动发卡片。保存后重载本插件；模型须支持工具调用，且当前人格允许使用。详细说明见 docs/llm-tools.md。会增加模型的上下文开销。",
         "type": "bool",
         "default": false
       }
@@ -582,6 +596,70 @@
           "max": 10000,
           "step": 50
         }
+      }
+    }
+  },
+  "librarySetting": {
+    "description": "个人游戏库 · Playnite",
+    "type": "object",
+    "items": {
+      "adapter": {
+        "description": "QQ 适配器实例 ID",
+        "type": "string",
+        "default": "default",
+        "hint": "与 AstrBot 平台适配器的 ID 一致，仅适用于 aiocqhttp。"
+      },
+      "group": {
+        "description": "允许访问的 QQ 群号",
+        "type": "string",
+        "default": "",
+        "hint": "账号和群号必须同时匹配。请选用可信的私人群，群内图片对所有成员可见。"
+      },
+      "account": {
+        "description": "库主人 QQ 号",
+        "type": "string",
+        "default": ""
+      },
+      "port": {
+        "description": "仅本机监听的同步端口",
+        "type": "int",
+        "default": 0,
+        "hint": "0 关闭。使用 1024～65535 的空闲端口，仅将 HTTPS POST /gal-atelier/sync 反向代理到此端口。"
+      }
+    }
+  },
+  "translationSetting": {
+    "description": "推送翻译 · 简体中文",
+    "type": "object",
+    "items": {
+      "enabled": {
+        "description": "翻译推送中的外文内容",
+        "type": "bool",
+        "default": false,
+        "hint": "只提交公开作品资料，译文附原题。无可用模型时保留原文。"
+      },
+      "providers": {
+        "description": "聊天供应商 · 按顺序回退",
+        "type": "list",
+        "default": [],
+        "_special": "select_provider",
+        "hint": "也可在工房管理页多选并调整顺序。"
+      },
+      "timeout": {
+        "description": "单次超时（秒）",
+        "type": "int",
+        "default": 12,
+        "slider": {
+          "min": 3,
+          "max": 40,
+          "step": 1
+        }
+      },
+      "ttlDays": {
+        "description": "翻译缓存天数",
+        "type": "int",
+        "default": 30,
+        "hint": "设为 0 不缓存。"
       }
     }
   }

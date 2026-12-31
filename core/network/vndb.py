@@ -162,6 +162,42 @@ class Vndb:
 
     # -- 排行榜 ------------------------------------------------------------ #
 
+    async def releases(self, ids: list[str], page: int, fields: str) -> dict:
+        works = [["id", "=", v] for v in ids]
+        return await self._post(
+            "release",
+            {
+                "filters": [
+                    "and",
+                    ["vn", "=", works[0] if len(works) == 1 else ["or", *works]],
+                    ["or", *(["lang", "=", code] for code in ("zh-Hans", "zh-Hant", "zh"))],
+                ],
+                "fields": fields,
+                "sort": "released",
+                "reverse": True,
+                "page": page,
+                "results": 100,
+            },
+        )
+
+    async def discovery(self, filters: list, page: int = 1) -> list[VndbVnResponse]:
+        fields = (
+            VNDB_FIELDS["vn_short"]
+            + ",languages,length_minutes,length_votes,platforms,tags{id,name,rating,spoiler},relations{id,relation},titles{lang,title,official}"
+        )
+        data = await self._results_or_empty(
+            "vn",
+            {
+                "filters": filters,
+                "fields": fields,
+                "results": 40,
+                "sort": "rating",
+                "reverse": True,
+                "page": page,
+            },
+        )
+        return [VndbVnResponse.model_validate(item) for item in data]
+
     async def resolve_tag(self, name: str) -> tuple[str, str]:
         """把标签名解析成 VNDB 标签 ID。
 
@@ -347,9 +383,7 @@ class Vndb:
         results = await self._results_or_empty("vn", payload)
         return [VndbVnResponse.model_validate(item) for item in results]
 
-    async def request_event_vn_characters(
-        self, vn_id: str
-    ) -> list[VndbCharacterResponse]:
+    async def request_event_vn_characters(self, vn_id: str) -> list[VndbCharacterResponse]:
         """取得一部作品的主要角色，用于精选纪念日卡片。"""
         characters = await self._results_or_empty(
             "character",

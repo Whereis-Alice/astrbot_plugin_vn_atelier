@@ -14,14 +14,16 @@ import re
 from collections.abc import AsyncIterator, Sequence
 
 import astrbot.api.message_components as comp
-from astrbot.api.event import MessageChain, MessageEventResult
+from astrbot.api.event import MessageEventResult
 from astrbot.api.util import SessionController, session_waiter
 
+from ..service.output import is_qq, prompt, text_result
 from ..types import (
     CacheGroup,
     CommandType,
     ResourceResponse,
     SessionTimeoutException,
+    Tips,
     TouchGalResponse,
 )
 from ..utils import SenderSessionFilter, download_lines, search_lines
@@ -46,6 +48,18 @@ class DownloadCommand(BaseCommand):
 
     async def _candidates(self, results: Sequence[TouchGalResponse]) -> list[MessageEventResult]:
         """把候选列表变成一条转发消息，或若干条普通消息。"""
+        if is_qq(self.event):
+            return [
+                await text_result(
+                    self.event,
+                    f"请在 {self.settings.basic.session_timeout} 秒内回复编号，选择一部作品。\n\n"
+                    + "\n".join(
+                        f"{i + 1:02d}  {str(item.name or item.id)[:54]}"
+                        for i, item in enumerate(results[start : start + 12], start)
+                    ),
+                )
+                for start in range(0, len(results), 12)
+            ]
         images = await self.covers(
             [item.banner or "" for item in results], CacheGroup.TOUCHGAL, prefix=False
         )
@@ -85,7 +99,7 @@ class DownloadCommand(BaseCommand):
         async def waiter(controller: SessionController, event) -> None:
             message = (event.message_str or "").strip()
             if not message.isdigit() or not 1 <= int(message) <= count:
-                await event.send(MessageChain().message(f"请回复 1 到 {count} 之间的编号。"))
+                await prompt(event, f"请回复 1 到 {count} 之间的编号。")
                 controller.keep(timeout, True)
                 return
             chosen.append(int(message) - 1)
@@ -126,6 +140,8 @@ class DownloadCommand(BaseCommand):
     # -- 主流程 ------------------------------------------------------------- #
 
     async def execute(self, value: str) -> AsyncIterator[MessageEventResult]:
+        if not self.settings.basic.resources:
+            raise Tips("管理员已关闭资源查询。")
         raw = self.require(value)
 
         if raw.isdigit():
@@ -136,15 +152,20 @@ class DownloadCommand(BaseCommand):
                 patch_id = results[0].id
             else:
                 timeout = self.settings.basic.session_timeout
-                yield self.text(
-                    "-未识别到ID，改为关键词搜索\n"
-                    "-从以下内容中选择一项\n"
-                    f"-请在{timeout}s内回复输入对应编号"
-                )
+                if not is_qq(self.event):
+                    yield self.text(
+                        "-未识别到ID，改为关键词搜索\n"
+                        "-从以下内容中选择一项\n"
+                        f"-请在{timeout}s内回复输入对应编号"
+                    )
                 for message in await self._candidates(results):
                     yield message
                 patch_id = results[await self._wait_index(len(results))].id
 
         resources = await self.runtime.touchgal.request_download(patch_id)
+        if is_qq(self.event):
+            for item in resources:
+                yield await text_result(self.event, "\n".join(download_lines(item)), qr=True)
+            return
         for result in self._batches(resources):
             yield result

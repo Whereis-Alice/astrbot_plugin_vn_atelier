@@ -1,6 +1,6 @@
-"""标签推荐：工房 推荐 <标签...>。
+"""资源推荐：工房 标签 <标签...>。
 
-交互形态是「一张图 + 一句提示 → 用户回【换一个】继续 / 回【结束】收尾」。
+交互形态是「带提示的单图 → 用户回【换一个】继续 / 回【结束】收尾」。
 为了让「换一个」几乎不用等，这里跑一个生产者协程在后台预渲染若干张图，
 消费侧只从就绪队列里取。
 
@@ -16,9 +16,11 @@ import asyncio
 from collections.abc import AsyncIterator
 
 from astrbot.api import logger
-from astrbot.api.event import MessageChain, MessageEventResult
+from astrbot.api.event import MessageEventResult
 from astrbot.api.util import SessionController, session_waiter
 
+from ..service.choices import Sheet
+from ..service.output import deliver_reply, prompt
 from ..types import (
     CacheGroup,
     CommandType,
@@ -36,6 +38,7 @@ from ..utils import (
     search_lines,
 )
 from ..utils.bangumi import match_lines, rating_data
+from .actions import ActionCommand
 from .base import BaseCommand, feature
 
 _LOG = "[Gal工房]"
@@ -49,12 +52,21 @@ class RecommendCommand(BaseCommand):
 
     # -- 渲染单个候选 ------------------------------------------------------- #
 
-    async def _render_one(self, item: TouchGalResponse) -> str:
+    async def _render_one(self, item: TouchGalResponse) -> tuple[str, Sheet | None]:
         html = await self.runtime.touchgal.request_html(item.uniqueId)
         details = await parse_touchgal_details_async(html)
         match = await self.touchgal_match(details)
         subject = match.subject
+        third = details.third_info
+        ref = (
+            third[1].lower()
+            if len(third) >= 2 and third[0].lower().startswith("vndb")
+            else (subject.vndb_id or f"b{subject.id}")
+            if subject
+            else ""
+        )
         data = feature(
+            ref=ref,
             main_image=await self.cover(subject.cover, CacheGroup.BANGUMI)
             if subject and subject.cover
             else await self.cover(item.banner, CacheGroup.TOUCHGAL),
@@ -67,7 +79,9 @@ class RecommendCommand(BaseCommand):
             else paragraphs(details.description),
             previews=await self.covers(details.previews, CacheGroup.TOUCHGAL),
         )
-        return await self.render(Layout.FEATURE, data)
+        data.setdefault("info", []).insert(0, self._tips())
+        data, sheet = self.runtime.choices.prepare(data)
+        return await self.render(Layout.FEATURE, data), sheet
 
     # -- 生产者 ------------------------------------------------------------- #
 
@@ -116,7 +130,7 @@ class RecommendCommand(BaseCommand):
     # -- 消费者 ------------------------------------------------------------- #
 
     @staticmethod
-    async def _next(session: RecommendSession) -> str:
+    async def _next(session: RecommendSession) -> tuple[str, Sheet | None]:
         """取下一张就绪图片；没有更多结果时抛 Tips。"""
         while True:
             if session.ready:
@@ -141,34 +155,47 @@ class RecommendCommand(BaseCommand):
     # -- 主流程 ------------------------------------------------------------- #
 
     def _tips(self) -> str:
-        timeout = self.settings.basic.session_timeout
-        return (
-            "-如果需要以同样要求继续获取作品，请输入文本【换一个】\n"
-            "-如果不再需要，请输入文本【结束】以结束此次会话\n"
-            "-后续同理\n"
-            f"-默认等待时间：{timeout}s"
-        )
+        return f"回复「换一个」继续，或「结束」退出 · 等待 {self.settings.basic.session_timeout} 秒"
+
+    async def _fallback(self, keyword: str):
+        alternate = ActionCommand(self.runtime, self.event)
+        async for result in alternate.execute("推荐 " + keyword):
+            self.sheet = alternate.sheet
+            yield result
 
     async def execute(self, value: str) -> AsyncIterator[MessageEventResult]:
         keyword = self.require(value)
         per_page = max(1, self.settings.recommend.cache_size * 3)
 
-        results, total = await self.runtime.touchgal.request_vn_by_search(
-            self.command,
-            keyword,
-            search_in_alias=False,
-            search_in_tag=True,
-            limit=per_page,
-            page=1,
-        )
+        try:
+            if not self.settings.basic.resources:
+                raise Tips("资源查询已关闭")
+            results, total = await self.runtime.touchgal.request_vn_by_search(
+                self.command,
+                keyword,
+                search_in_alias=False,
+                search_in_tag=True,
+                limit=per_page,
+                page=1,
+            )
+        except Tips:
+            async for result in self._fallback(keyword):
+                yield result
+            return
         session = RecommendSession(pending=list(results), total=total, keyword=keyword)
         task = asyncio.create_task(self._produce(session, per_page))
         try:
-            yield self.event.image_result(await self._next(session))
-            yield self.text(self._tips())
+            try:
+                url, self.sheet = await self._next(session)
+            except Tips:
+                async for result in self._fallback(keyword):
+                    yield result
+                return
+            yield self.event.image_result(url)
             await self._interact(session)
         finally:
             task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
 
     async def _interact(self, session: RecommendSession) -> None:
         """会话循环。超时静默结束，用户说【结束】则收尾。"""
@@ -179,18 +206,20 @@ class RecommendCommand(BaseCommand):
             controller.keep(timeout, True)
             message = (event.message_str or "").strip()
             if message in _STOP_WORDS:
-                await event.send(MessageChain().message("已结束本次推荐，感谢使用。"))
+                await prompt(event, "已结束本次推荐。")
                 controller.stop()
                 return
             if message not in _NEXT_WORDS:
                 return
             try:
-                url = await self._next(session)
+                url, sheet = await self._next(session)
             except Tips as error:
-                await event.send(MessageChain().message(error.message))
+                await prompt(event, error.message)
                 controller.stop()
                 return
-            await event.send(MessageChain().url_image(url))
+            result = await deliver_reply(self.runtime, event, event.image_result(url), sheet)
+            if result is not None:
+                await event.send(result)
 
         try:
             await waiter(self.event, session_filter=SenderSessionFilter())

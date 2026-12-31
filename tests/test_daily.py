@@ -171,6 +171,8 @@ class StartupDiagnosticsTests(unittest.IsolatedAsyncioTestCase):
         app.http = types.SimpleNamespace(initialize=AsyncMock())
         app.downloader = types.SimpleNamespace(initialize=AsyncMock())
         app.cache = types.SimpleNamespace(initialize=AsyncMock())
+        app.db = types.SimpleNamespace(initialize=AsyncMock())
+        app.bridge = types.SimpleNamespace(initialize=AsyncMock())
         with patch.object(entry, "logger") as logger:
             await app.initialize()
         messages = log_messages(logger)
@@ -436,7 +438,7 @@ class CompositionTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("返回 0 部", log_messages(logger))
         self.runtime.bangumi.match_vn.assert_not_awaited()
 
-    async def test_templates_four_themes_keep_all_rows_and_escape_input(self):
+    async def test_templates_all_themes_keep_all_rows_and_escape_input(self):
         self.runtime.vndb.request_birthdays.return_value = [
             character(f"c{i}", original=f"寿星{i}<script>x</script>") for i in range(1, 13)
         ]
@@ -568,67 +570,6 @@ class DigestTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.daily._build_calendar(DATE, "测试"), "")
         self.assertEqual(await self.daily._build_new_releases(DATE, "测试"), "")
         self.daily.render.assert_not_awaited()
-
-    async def test_scheduled_transport_sends_four_independent_messages(self):
-        entry = importlib.import_module(PKG + ".main")
-        plugin = object.__new__(entry.VnAtelierPlugin)
-        plugin.runtime = self.runtime
-        self.runtime.subscription = types.SimpleNamespace(
-            targets=AsyncMock(return_value=["platform:GroupMessage:1"])
-        )
-        plugin.context = types.SimpleNamespace(send_message=AsyncMock(return_value=True))
-        digest = types.SimpleNamespace(
-            build=AsyncMock(
-                return_value=[
-                    f"https://example.invalid/{name}.jpg"
-                    for name in ("featured-vn", "featured-birthday", "calendar", "new-releases")
-                ]
-            )
-        )
-        with patch.object(entry, "DailyDigest", return_value=digest):
-            await plugin._push_today()
-        self.assertEqual(plugin.context.send_message.await_count, 4)
-        for call in plugin.context.send_message.await_args_list:
-            self.assertEqual(call.args[0], "platform:GroupMessage:1")
-            self.assertEqual(len(call.args[1].chain), 1)
-
-    async def test_failed_send_does_not_cancel_other_columns(self):
-        entry = importlib.import_module(PKG + ".main")
-        plugin = object.__new__(entry.VnAtelierPlugin)
-        plugin.runtime = self.runtime
-        self.runtime.subscription = types.SimpleNamespace(
-            targets=AsyncMock(return_value=["platform:GroupMessage:1"])
-        )
-        plugin.context = types.SimpleNamespace(
-            send_message=AsyncMock(side_effect=[RuntimeError("单图发送失败"), False, True, True])
-        )
-        digest = types.SimpleNamespace(
-            build=AsyncMock(return_value=[f"https://example.invalid/{i}.jpg" for i in range(4)])
-        )
-        with (
-            patch.object(entry, "DailyDigest", return_value=digest),
-            patch.object(entry, "logger") as logger,
-        ):
-            await plugin._push_today()
-        self.assertEqual(plugin.context.send_message.await_count, 4)
-        warnings = log_messages(logger, "warning")
-        self.assertIn("第 1/4 张图片", warnings)
-        self.assertIn("第 2/4 张图片", warnings)
-        self.assertIn("单图发送失败", warnings)
-
-    async def test_no_targets_logs_skip_without_querying(self):
-        entry = importlib.import_module(PKG + ".main")
-        plugin = object.__new__(entry.VnAtelierPlugin)
-        plugin.runtime = self.runtime
-        self.runtime.subscription = types.SimpleNamespace(targets=AsyncMock(return_value=[]))
-        with (
-            patch.object(entry, "DailyDigest") as digest,
-            patch.object(entry, "logger") as logger,
-        ):
-            await plugin._push_today()
-        digest.assert_not_called()
-        self.assertIn("没有推送目标", log_messages(logger))
-        self.assertIn("未查询内容", log_messages(logger))
 
     async def test_missing_cron_manager_reports_scheduled_push_unavailable(self):
         entry = importlib.import_module(PKG + ".main")

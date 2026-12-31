@@ -14,7 +14,6 @@
 -->
 {{ font_css | safe }}
 <style>
-/*__THEME_CSS__*/
 
 /* ------------------------------------------------------------------ */
 /* 基础                                                                */
@@ -508,6 +507,20 @@ img { display: block; max-width: 100%; }
 .distribution__track { height: 94px; display: flex; align-items: flex-end; justify-content: center; }
 .distribution__bar { width: 100%; background: var(--title-grad); border-radius: 3px 3px 0 0; }
 .distribution__count { display: block; margin-top: 4px; font-size: 10px; }
+.serial { display:inline-grid; place-items:center; min-width:2.2em; padding:.24em .34em; font:bold 24px/1.2 Georgia,serif; background:var(--title-grad); color:var(--bg,#fff); border-radius:8px; margin-right:.5em; }
+.ticket { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:20px 24px; margin:26px 0 0; font-size:21px; font-weight:600; border:1px solid var(--line); border-radius:10px; color:var(--ink); background:var(--surface-2); }
+.ticket b {white-space:nowrap; color:var(--accent);}
+.card .card__title {font-size:25px;line-height:1.46;}
+.card .card__desc,.ft-main .ft-info,.ft-main .ft-desc {font-size:18px;line-height:1.7;}
+.hd__title,.hd__sub,.notes,.grp__name,.ticket span,.foot span,.rating { overflow-wrap:anywhere;min-width:0; }
+.ticket span { flex:1; }
+.row__value { white-space:pre-line; }
+.gal:not(.gal--solo):has(.card:nth-child(3):last-child) > .card:first-child { grid-column:1/-1; }
+.gal:not(.gal--solo):has(.card:nth-child(3):last-child) > .card:first-child .card__cover { width:181px;flex-basis:181px; }
+.gal:not(.gal--solo) .card .rating { flex-basis:100px; }
+.ft-name {font-size:32px;}
+.grp__name,.notes,.sec__text,.row__label,.row__value {font-size:17px;}
+/*__THEME_CSS__*/
 </style>
 </head>
 <body>
@@ -523,6 +536,7 @@ img { display: block; max-width: 100%; }
         <span class="hd__mark"></span>
         <span class="hd__brand">{{ brand | safe }}</span>
         {% if theme_label %}<span class="hd__theme">{{ theme_label | safe }}</span>{% endif %}
+        {% if translated %}<span class="hd__theme">含机器译文</span>{% endif %}
       </div>
       {% if title %}<h1 class="hd__title">{{ title | safe }}</h1>{% endif %}
       {% if head_sub %}<p class="hd__sub">{{ head_sub | safe }}</p>{% endif %}
@@ -541,13 +555,14 @@ img { display: block; max-width: 100%; }
         {% if c.image %}<img class="card__cover{% if c.image_top %} image--top{% endif %}" src="{{ c.image | safe }}" alt="">{% endif %}
         <div class="card__body">
           {% if c.badge %}<span class="card__badge">{{ c.badge | safe }}</span>{% endif %}
-          {% if c.subtitle %}<h2 class="card__title">{{ c.subtitle | safe }}</h2>{% endif %}
+          {% if c.subtitle %}<h2 class="card__title">{% if c.number %}<span class="serial">{{ c.number }}</span>{% endif %}{{ c.subtitle | safe }}</h2>{% endif %}
           {{ vna_ratings(c.ratings) }}
           {% if c.desc_html %}<div class="card__desc">{{ c.desc_html | safe }}</div>{% endif %}
         </div>
       </article>
 {% endmacro %}
 <!--__LAYOUT_BODY__-->
+      {% if ticket %}<div class="ticket"><span>{{ action_line | safe }}</span><b>工房 看 {{ ticket }}-1</b></div>{% endif %}
     </main>
     {% if show_footer %}
     <footer class="foot">

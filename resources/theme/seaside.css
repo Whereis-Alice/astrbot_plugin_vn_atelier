@@ -1,0 +1,278 @@
+/* 暮海站 · 黄昏的站台、相片和对话框。场景随模板内嵌，渲染服务无需访问外网。 */
+:root {
+  --bg: #292441;
+  --surface: #fffaf5;
+  --surface-2: #f7eced;
+  --line: #dbbfbd;
+  --line-soft: #ecdce0;
+  --ink: #382e50;
+  --ink-dim: #604f69;
+  --accent: #9d4c57;
+  --accent-2: #795482;
+  --badge-bg: #fae5df;
+  --title-grad: linear-gradient(95deg, #db805e, #a95270);
+  --glow: #febc8e77;
+  --shadow: 0 12px 36px #30214224;
+  --serif: "Noto Serif CJK SC", "Source Han Serif SC", "Songti SC", "SimSun", serif;
+}
+.canvas {
+  padding: 0;
+  background: linear-gradient(#f2dcd9, #faf0e5 700px, #f8ece8);
+}
+.sheet {
+  padding: 0 36px 28px;
+  border: none;
+  background: none;
+  border-radius: 0;
+  box-shadow: none;
+}
+.cnr,
+.rule,
+.sheet::before,
+.card::before {
+  display: none;
+}
+.hd {
+  margin: 0 -36px 0;
+  min-height: 295px;
+  padding: 42px 378px 74px 49px;
+  background:
+    linear-gradient(90deg, #221c4480, transparent 65%),
+    url(data:image/webp;base64,__PLATFORM__) 65% 38% / cover;
+  color: white;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+.hd__top {
+  color: #ffe8bf;
+  font:
+    600 13px/1.5 Georgia,
+    serif;
+  letter-spacing: 0.22em;
+  gap: 13px;
+  flex-wrap: wrap;
+}
+.hd__brand {
+  flex: none;
+}
+.hd__mark {
+  background: #ffe0ad;
+}
+.hd__theme {
+  background: #2c224260;
+  border: 1px solid #f8dcbd77;
+  font: 14px var(--vna-font);
+  padding: 4px 12px;
+  color: #ffefdb;
+}
+.hd__title {
+  font: 600 48px/1.3 var(--serif);
+  margin-top: 20px;
+  letter-spacing: 0.045em;
+  background: none;
+  -webkit-text-fill-color: #fff7ed;
+  text-shadow: 0 3px 20px #120b30a0;
+}
+.hd__sub {
+  color: #ffe1c8;
+  font-size: 19px;
+  text-shadow: 0 1px 5px #201733;
+}
+.bd {
+  position: relative;
+  margin-top: -36px;
+  border-radius: 23px;
+  background: var(--surface);
+  padding: 32px;
+  box-shadow: var(--shadow);
+  border: 1px solid white;
+}
+.ft-top {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 284px;
+  align-items: start;
+  gap: 30px;
+}
+.ft-main {
+  grid-column: 1;
+  grid-row: 1;
+}
+.ft-main:only-child {
+  grid-column: 1/-1;
+}
+.ft-cover {
+  grid-column: 2;
+  grid-row: 1;
+  transform: rotate(2deg);
+  border: 10px solid white;
+  border-bottom-width: 39px;
+  width: 274px;
+  box-shadow:
+    0 13px 24px #5f405638,
+    0 0 0 1px #eedde2;
+  aspect-ratio: 0.69;
+}
+.ft-name {
+  font: 600 37px/1.52 var(--serif);
+  margin: 0 0 22px;
+}
+.serial {
+  border-radius: 45px;
+  color: #fff7e9;
+  background: #925466;
+  font-style: italic;
+  font-weight: 400;
+  vertical-align: 5px;
+}
+.ft-main .ft-desc {
+  margin-top: 28px;
+  padding: 25px 26px 29px;
+  border-radius: 0 20px 20px;
+  background: linear-gradient(123deg, #443753, #53446b);
+  color: #fff3e7;
+  border: none;
+  font-size: 20px;
+}
+.ft-desc::before {
+  height: 6px;
+  width: 67px;
+  top: -3px;
+  background: #efab83;
+  opacity: 1;
+  border-radius: 2px;
+}
+.ft-desc::after {
+  content: "";
+  position: absolute;
+  bottom: 14px;
+  right: 18px;
+  border: 6px solid transparent;
+  border-top-color: #ffce9d;
+}
+.ratings {
+  gap: 0;
+  border-block: 1px solid var(--line);
+  padding: 12px 0;
+}
+.rating {
+  border-radius: 0;
+  background: none;
+  border: 0;
+  padding: 2px 15px;
+  border-left: 1px solid var(--line);
+}
+.rating:first-child {
+  border-left: 0;
+  padding-left: 0;
+}
+.rating__source {
+  font-size: 13px;
+}
+.rating__meta {
+  font-size: 13px;
+}
+.shots {
+  gap: 10px;
+  margin-top: 27px;
+}
+.shot {
+  border: 5px solid white;
+  box-shadow: 0 3px 14px #54314422;
+  border-radius: 7px;
+}
+.gal,
+.sec__cards {
+  grid-template-columns: 1fr;
+  gap: 0;
+}
+.gal .card,
+.sec .card {
+  background: transparent;
+  gap: 26px;
+  border: none;
+  border-bottom: 1px solid var(--line);
+  padding: 23px 5px;
+  align-items: center;
+}
+.gal .card:nth-child(even),
+.sec .card:nth-child(even) {
+  flex-direction: row-reverse;
+}
+.gal .card:first-child,
+.sec .card:first-child {
+  padding-top: 5px;
+}
+.gal .card:last-child,
+.sec .card:last-child {
+  border: none;
+  padding-bottom: 6px;
+}
+.gal .card .card__cover,
+.sec .card .card__cover {
+  width: 156px;
+  flex-basis: 156px;
+  max-height: 210px;
+  align-self: flex-start;
+  border: 5px solid white;
+  border-radius: 15px 15px 48px;
+  box-shadow: 0 3px 13px #6a40552b;
+}
+.card .card__title {
+  font: 600 28px/1.5 var(--serif);
+}
+.card .card__badge {
+  font-size: 14px;
+}
+.card .ratings {
+  display: flex;
+  gap: 9px;
+  border: none;
+  padding: 0;
+}
+.card .rating {
+  background: #faeee9;
+  border: 0;
+  border-radius: 9px;
+  padding: 9px 13px;
+}
+.sec__head,
+.grp__name {
+  border: none;
+  border-radius: 14px;
+  background: #f4e5e5;
+  padding: 12px 19px;
+  color: #844959;
+}
+.sec__text {
+  color: inherit;
+  font-weight: 600;
+}
+.row {
+  padding: 12px 5px;
+}
+.notes {
+  border-radius: 11px;
+}
+.ticket {
+  margin-top: 28px;
+  background: #3c3456;
+  color: #fff4e8;
+  border: none;
+  border-radius: 50px;
+  padding: 16px 25px;
+  gap: 21px;
+}
+.ticket b {
+  padding: 6px 17px;
+  background: #ffdbb7;
+  color: #623f55;
+  border-radius: 27px;
+}
+.foot {
+  border: 0;
+  margin-top: 23px;
+  padding: 0 9px;
+  color: #705b6b;
+  font-size: 14px;
+}

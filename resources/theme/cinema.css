@@ -1,0 +1,332 @@
+/* 夜场票根 · 片头、宽银幕场景、右侧票夹与可撕副券。 */
+:root {
+  --bg: #111517;
+  --surface: #1c2529;
+  --surface-2: #242e30;
+  --ink: #f7edd8;
+  --ink-dim: #c5c9bf;
+  --line: #57655e;
+  --line-soft: #3d4a46;
+  --accent: #eab86e;
+  --accent-2: #9cc8b3;
+  --badge-bg: #293632;
+  --glow: transparent;
+  --shadow: none;
+  --title-grad: linear-gradient(97deg, #f5dfad, #ffc174);
+  --mono: "Cascadia Mono", "Consolas", "Liberation Mono", monospace;
+}
+.canvas {
+  padding: 22px 25px;
+  background: radial-gradient(ellipse at top, #414d48, #162122 66%, #101619);
+}
+.sheet {
+  padding: 29px 29px 22px;
+  background: #121a1d;
+  border: 1px solid #7a735d;
+  border-radius: 18px;
+}
+.sheet::before,
+.cnr,
+.hd__mark,
+.rule,
+.card::before,
+.ft-desc::before {
+  display: none;
+}
+.hd {
+  position: relative;
+  padding: 0 0 25px;
+  margin-bottom: 24px;
+  border-bottom: 1px solid #876f51;
+}
+.hd__top {
+  font: 15px/1.25 var(--mono);
+  letter-spacing: 0.18em;
+  color: #f4c27c;
+  gap: 13px;
+  justify-content: center;
+}
+.hd__brand {
+  flex: 0 1 auto;
+}
+.hd__theme {
+  font: 14px var(--vna-font);
+  border: 1px solid #a78761;
+  border-radius: 4px;
+  background: none;
+  padding: 3px 8px;
+}
+.hd__top::before,
+.hd__top::after {
+  content: "";
+  flex: 1;
+  height: 10px;
+  background: repeating-linear-gradient(90deg, #b79662 0 9px, transparent 9px 18px);
+  opacity: 0.68;
+}
+.hd__title {
+  text-align: center;
+  font-size: 40px;
+  letter-spacing: 0.12em;
+  margin-top: 18px;
+}
+.hd__sub {
+  text-align: center;
+  color: var(--accent-2);
+  font-size: 18px;
+}
+.ft-top {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: 253px minmax(0, 1fr);
+  gap: 0 28px;
+  align-items: center;
+  padding: 30px 26px;
+  background: linear-gradient(130deg, #364d49, #1d2c2c 60%, #29292a);
+  border-radius: 10px;
+}
+.ft-main {
+  display: contents;
+}
+.ft-main > * {
+  grid-column: 2;
+}
+.ft-main:only-child > * {
+  grid-column: 1/-1;
+}
+.ft-top .ft-name {
+  grid-row: 1;
+  align-self: end;
+  font-size: 35px;
+  letter-spacing: 0.03em;
+  margin: 0 0 16px;
+}
+.ft-top .ft-cover {
+  grid-row: 1 / span 3;
+  grid-column: 1;
+  width: 253px;
+  border: 2px solid #f5deb38a;
+  border-radius: 5px;
+  box-shadow: 0 7px 26px #10181985;
+}
+.ft-main .ft-desc {
+  grid-column: 1/-1;
+  align-self: end;
+  padding: 22px 15px 0;
+  margin: 26px 0 0;
+  border: none;
+  border-top: 1px solid #eabd7659;
+  color: #f8ebd5;
+  border-radius: 0;
+  background: none;
+  text-align: center;
+  font-size: 20px;
+  letter-spacing: 0.045em;
+}
+.ft-main .ft-desc::before {
+  display: block;
+  content: "S Y N O P S I S";
+  position: static;
+  width: auto;
+  height: auto;
+  background: none;
+  color: #f2c076;
+  font: 14px var(--mono);
+  opacity: 1;
+  margin-bottom: 12px;
+}
+.serial {
+  background: none;
+  font: 500 24px/1 var(--mono);
+  padding: 8px;
+  color: #ffcf89;
+  border: 1px solid #c4985e;
+  border-radius: 4px;
+  vertical-align: 4px;
+  min-width: 1.8em;
+}
+.rating {
+  background: #0d1719a3;
+  border: 1px solid #b9c5a535;
+  border-radius: 8px;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 5px;
+  padding: 12px;
+}
+.rating__source {
+  color: #b1d6c4;
+  font: 600 14px/1.4 var(--mono);
+  letter-spacing: 0.035em;
+  grid-column: 1/-1;
+}
+.rating__meta {
+  font-size: 13px;
+  grid-column: 1/-1;
+}
+.rating__value {
+  font: 600 33px/1 var(--mono);
+  color: #ffce82;
+  grid-column: 1/-1;
+}
+.gal,
+.sec__cards {
+  grid-template-columns: 1fr;
+  gap: 15px;
+}
+.gal .card,
+.sec .card {
+  display: grid;
+  grid-template-columns: 178px minmax(0, 1fr);
+  gap: 24px;
+  align-items: center;
+  border: 0;
+  border-radius: 9px;
+  padding: 0 27px 0 0;
+  background: linear-gradient(115deg, #30403f, #1a2629);
+  min-height: 148px;
+}
+.gal .card .card__cover,
+.sec .card .card__cover {
+  height: 100%;
+  width: 178px;
+  min-height: 228px;
+  max-height: 330px;
+  border-radius: 0;
+  object-fit: cover;
+  border: none;
+  align-self: start;
+}
+.card .card__body {
+  padding: 20px 0;
+  position: relative;
+}
+.card .card__body:only-child {
+  grid-column: 1/-1;
+  padding-left: 24px;
+}
+.card .card__badge {
+  background: transparent;
+  color: #a8cebe;
+  font-size: 15px;
+  border: none;
+  padding: 0;
+  letter-spacing: 0.14em;
+}
+.card .card__title {
+  font-size: 29px;
+}
+.card .ratings {
+  gap: 15px;
+  margin-bottom: 8px;
+}
+.card .rating {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  align-items: center;
+  padding: 9px 13px;
+}
+.card .rating__value {
+  font-size: 24px;
+}
+.sec__head,
+.grp__name {
+  background: none;
+  border: none;
+  padding: 15px 0 7px;
+  font-size: 23px;
+  color: var(--accent);
+  letter-spacing: 0.14em;
+}
+.sec__text {
+  font-size: 20px;
+  color: var(--accent);
+}
+.row {
+  padding: 12px 3px;
+}
+.shots {
+  gap: 8px;
+  position: relative;
+  padding: 26px 6px;
+  margin-top: 22px;
+  background: #080e0f;
+}
+.shots::before,
+.shots::after {
+  content: "";
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  height: 9px;
+  top: 7px;
+  background: repeating-linear-gradient(90deg, #52615d 0 14px, transparent 14px 25px);
+}
+.shots::after {
+  top: auto;
+  bottom: 7px;
+}
+.shot {
+  border: 0;
+  border-radius: 0;
+}
+.ticket {
+  position: relative;
+  background: #f2daab;
+  color: #342b28;
+  gap: 28px;
+  border: 0;
+  border-radius: 8px;
+  padding: 0 0 0 27px;
+  overflow: hidden;
+  font-weight: 600;
+  min-height: 101px;
+}
+.ticket span {
+  padding: 16px 0;
+}
+.ticket span::before {
+  content: "A D M I T   O N E     /     V N    A T E L I E R";
+  display: block;
+  font: 14px/1.55 var(--mono);
+  white-space: pre;
+  color: #845d41;
+  letter-spacing: 0.02em;
+  margin-bottom: 5px;
+}
+.ticket b {
+  position: relative;
+  display: grid;
+  align-content: center;
+  align-self: stretch;
+  font-size: 23px;
+  border-left: 2px dashed #66452f88;
+  padding: 15px 30px;
+  color: #273d3a;
+  background: #e8c693;
+}
+.ticket b::before,
+.ticket b::after {
+  content: "";
+  position: absolute;
+  border-radius: 50%;
+  top: -12px;
+  left: -13px;
+  width: 24px;
+  height: 24px;
+  background: #121a1d;
+}
+.ticket b::after {
+  top: auto;
+  bottom: -12px;
+}
+.foot {
+  border: none;
+  font: 14px/1.4 var(--mono);
+  color: #a2aca5;
+  margin: 20px 2px 0;
+  padding: 0;
+}

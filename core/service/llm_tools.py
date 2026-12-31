@@ -1,6 +1,6 @@
 """LLM 函数工具。
 
-把工房的四个核心检索能力暴露给大模型，用户不必记住指令格式，直接说
+把工房的公开检索能力暴露给大模型，用户不必记住指令格式，直接说
 「帮我查一下 Clannad 的评分」也能拿到 Bangumi 优先的数据。返回值刻意是纯文本
 而不是图片：函数调用的结果要进模型上下文，文本才有意义。
 
@@ -18,6 +18,8 @@ from astrbot.core.agent.tool import ToolExecResult
 from pydantic.dataclasses import dataclass
 
 from ..service.bangumi import subject_id
+from ..service.choices import DIRECT
+from ..service.releases import Rule, describe, stamp_label
 from ..types import CommandType, Tips
 from ..utils import character_lines, clip, producer_lines, vn_lines
 from ..utils.bangumi import bangumi_lines, match_lines
@@ -35,7 +37,7 @@ _KEYWORD_SCHEMA: dict[str, Any] = {
     "properties": {
         "keyword": {
             "type": "string",
-            "description": "作品名、角色名或厂商名，支持日文原名、罗马音与常见中译名。",
+            "description": "检索词或按工具说明填写的作品编号和筛选条件。",
         }
     },
     "required": ["keyword"],
@@ -86,7 +88,10 @@ class SearchVnTool(_AtelierTool):
                     return _wrap(
                         CommandType.BANGUMI,
                         [
-                            _block(f"《{item.display_title}》", bangumi_lines(item, compact=True))
+                            _block(
+                                f"《{item.display_title}》 · {item.vndb_id or f'b{item.id}'}",
+                                bangumi_lines(item, compact=True),
+                            )
                             for item in subjects
                         ],
                     )
@@ -97,7 +102,9 @@ class SearchVnTool(_AtelierTool):
         for item in results[:_MAX_ITEMS]:
             match = await self.runtime.bangumi.match_vn(item)
             blocks.append(
-                _block(f"《{item.display_title}》", [*match_lines(match), *vn_lines(item)])
+                _block(
+                    f"《{item.display_title}》 · {item.id}", [*match_lines(match), *vn_lines(item)]
+                )
             )
         return _wrap(CommandType.VN, blocks)
 
@@ -168,16 +175,63 @@ class SearchProducerTool(_AtelierTool):
         return _wrap(CommandType.PRODUCER, blocks)
 
 
+@dataclass
+class DiscoverTool(_AtelierTool):
+    """Only public constraints are sent to the model, never the user's Playnite shelf."""
+
+    async def call(self, context: ContextWrapper, **kwargs: Any) -> ToolExecResult:
+        raw = self._keyword(kwargs)
+        if not raw:
+            return "请提供筛选条件，例如 简中 校园 8小时内 -恐怖。"
+        try:
+            query = await self.runtime.discovery.parse(raw)
+            items, unknown = await self.runtime.discovery.select(query, set())
+        except Tips as error:
+            return f"查询失败：{error.message}"
+        blocks = [
+            _block(f"《{item.vn.display_title}》 · {item.vn.id}", item.reasons) for item in items
+        ]
+        if query.minutes and unknown:
+            blocks.append(f"{unknown} 部时长未知，未入选。")
+        if not items:
+            return "没有满足全部条件的公开记录，不要推测汉化或平台。"
+        return _wrap(CommandType.VN, ["依照 VNDB 公开资料 · " + query.label, *blocks])
+
+
+@dataclass
+class ReleaseTool(_AtelierTool):
+    async def call(self, context: ContextWrapper, **kwargs: Any) -> ToolExecResult:
+        args = self._keyword(kwargs).split(maxsplit=1)
+        if not args or not args[0].startswith("v") or not DIRECT.fullmatch(args[0]):
+            return "请填写 VNDB 作品编号和版本条件，例如 v4 官中 Windows。"
+        try:
+            rule = Rule.parse(args[1] if len(args) > 1 else "中文")
+            rows = await self.runtime.releases.select(args[0], rule)
+        except Tips as error:
+            return f"查询失败：{error.message}"
+        if not rows:
+            return "VNDB 没有相符的发行记录。不能据此认定存在可玩的版本。"
+        return _wrap(
+            CommandType.VN,
+            [
+                f"{args[0]} · {rule.label} · 共 {len(rows)} 条记录，仅列前 10 条，不代表当前可购买。",
+                *(f"{r['id']}  {describe(r)}  {stamp_label(r['released'])}" for r in rows[:10]),
+            ],
+        )
+
+
 TOOL_NAMES: tuple[str, ...] = (
     "vn_atelier_search_vn",
     "vn_atelier_search_character",
     "vn_atelier_search_producer",
     "vn_atelier_search_bangumi",
+    "vn_atelier_discover",
+    "vn_atelier_releases",
 )
 
 
 def build_tools(runtime: Any) -> list[FunctionTool]:
-    """构造四个工具实例并注入运行时依赖。"""
+    """构造工具实例并注入运行时依赖。"""
     specs = (
         (
             SearchVnTool,
@@ -204,6 +258,16 @@ def build_tools(runtime: Any) -> list[FunctionTool]:
             SearchBangumiTool,
             TOOL_NAMES[3],
             "读取 Bangumi 游戏的评分（10分制）、评价人数、游戏排名、发售日和制作数据。keyword 可为名称、条目ID或 bgm.tv 条目链接。不能用动漫条目的评分代替游戏评分。",
+        ),
+        (
+            DiscoverTool,
+            TOOL_NAMES[4],
+            "筛选最多三部视觉小说。keyword 示例 简中 Windows 校园 8小时内 -恐怖。依据公开资料，不访问个人记录。",
+        ),
+        (
+            ReleaseTool,
+            TOOL_NAMES[5],
+            "按同一发行记录核实中文、平台、补丁和发行日期。keyword 传 VNDB 作品编号及条件，如 v4 简中 Windows。不得推测未收录版本。",
         ),
     )
     tools: list[FunctionTool] = []

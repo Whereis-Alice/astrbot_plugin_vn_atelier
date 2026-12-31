@@ -20,10 +20,15 @@ class BangumiCommand(BaseCommand):
 
     async def detail_data(self, item: BangumiSubject) -> dict:
         return feature(
+            ref=item.vndb_id or f"b{item.id}",
             main_image=await self.cover(item.cover, CacheGroup.BANGUMI),
             subtitle=item.display_title,
             title="Bangumi 游戏档案",
-            info=bangumi_lines(item),
+            info=[
+                *bangumi_lines(item),
+                *(["VNDB · " + item.vndb_id] if item.vndb_id else []),
+                f"工房 收藏 {item.vndb_id or f'b{item.id}'}",
+            ],
             desc=paragraphs(plain_markup(item.summary))[:12],
             ratings=rating_data(item),
             distribution=distribution_data(item) if item.rating.value is not None else [],

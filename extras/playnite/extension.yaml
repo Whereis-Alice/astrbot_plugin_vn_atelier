@@ -1,0 +1,10 @@
+Id: GalAtelier_b7b2a37b-7bae-451d-9d9b-b892d8f2952d
+Name: Gal 工房 · Playnite
+Author: Whereis-Alice
+Version: 1.0.0
+Module: GalAtelier.dll
+Type: GenericPlugin
+Icon: icon.png
+Links:
+  - Name: GitHub
+    Url: https://github.com/Whereis-Alice/astrbot_plugin_vn_atelier

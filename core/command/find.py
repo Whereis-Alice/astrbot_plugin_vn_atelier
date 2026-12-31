@@ -16,9 +16,10 @@ from collections.abc import AsyncIterator, Sequence
 
 import astrbot.api.message_components as comp
 from astrbot.api import logger
-from astrbot.api.event import MessageChain, MessageEventResult
+from astrbot.api.event import MessageEventResult
 from astrbot.api.util import SessionController, session_waiter
 
+from ..service.output import prompt
 from ..types import (
     AnimeTraceData,
     Base64,
@@ -77,7 +78,7 @@ class FindCommand(BaseCommand):
         async def waiter(controller: SessionController, event) -> None:
             image = self._first_image(event.get_messages())
             if image is None:
-                await event.send(MessageChain().message("未解析到图片，请重新发送"))
+                await prompt(event, "未解析到图片，请重新发送")
                 controller.keep(timeout, True)
                 return
             holder.append(await image.convert_to_base64())
@@ -115,6 +116,9 @@ class FindCommand(BaseCommand):
                     card(
                         image=images[cursor],
                         subtitle=result.display_name,
+                        ref=result.vns[0].id if len(result.vns or []) == 1 else "",
+                        work_title=result.vns[0].title if len(result.vns or []) == 1 else "",
+                        badge="识别候选",
                         desc=character_lines(result, ignore_extra=True),
                         image_top=True,
                     )

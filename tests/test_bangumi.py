@@ -526,7 +526,7 @@ class PipelineTests(unittest.IsolatedAsyncioTestCase):
         runtime = self.runtime(BangumiMatch())
         tools = llm.build_tools(runtime)
         self.assertEqual(tuple(tool.name for tool in tools), llm.TOOL_NAMES)
-        self.assertEqual(len(tools), 4)
+        self.assertEqual(len(tools), 6)
         runtime.bangumi.search.return_value = [subject()]
         output = await tools[0].call(None, keyword="星空")
         self.assertIn("Bangumi 评分：8.2/10", output)

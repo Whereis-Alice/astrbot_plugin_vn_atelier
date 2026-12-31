@@ -28,6 +28,8 @@ from astrbot.api.event import AstrMessageEvent, MessageEventResult
 
 from ..runtime import AtelierRuntime
 from ..service.bangumi import BangumiMatch
+from ..service.choices import Sheet
+from ..service.output import is_qq, note, shelf_card
 from ..settings import Settings
 from ..types import (
     LAYOUT_OF_COMMAND,
@@ -70,6 +72,8 @@ def _clean(items: Iterable[Any]) -> list[str]:
 
 def card(
     *,
+    ref: str = "",
+    work_title: str = "",
     image: Base64,
     subtitle: str = "",
     desc: Sequence[str] = (),
@@ -79,6 +83,8 @@ def card(
 ) -> dict[str, Any]:
     """一张封面卡：左图右文。"""
     result: dict[str, Any] = {"image": image}
+    if ref:
+        result.update(ref=ref, work_title=work_title)
     if image_top:
         result["image_top"] = True
     if subtitle:
@@ -148,6 +154,8 @@ def dossier(
 
 def feature(
     *,
+    ref: str = "",
+    work_title: str = "",
     main_image: Base64,
     subtitle: str,
     info: Sequence[str],
@@ -166,6 +174,8 @@ def feature(
         "subtitle": subtitle,
         "info": _clean(info),
     }
+    if ref:
+        result.update(ref=ref, work_title=work_title)
     if image_top:
         result["image_top"] = True
     if ratings:
@@ -253,8 +263,18 @@ class Composer:
     ) -> list[Base64]:
         return await self.runtime.assets.batch(urls, group, prefix=prefix)
 
+    def vndb_picture(self, item: VndbVnResponse | VndbCharacterResponse) -> str:
+        image = item.image
+        if image is None:
+            return ""
+        if not self.settings.safety.enable_nsfw and image.sexual != 0:
+            return ""
+        return image.url
+
     async def vndb_covers(self, responses: Sequence[Any]) -> list[Base64]:
-        return await self.runtime.assets.vndb_covers(responses)
+        return await self.runtime.assets.vndb_covers(
+            [item if self.vndb_picture(item) else None for item in responses]
+        )
 
     # -- 组卡片 ------------------------------------------------------------ #
 
@@ -269,7 +289,7 @@ class Composer:
             *(
                 self.cover(match.subject.cover, CacheGroup.BANGUMI)
                 if match.subject and match.subject.cover
-                else self.cover(vn.image.url if vn.image else "", CacheGroup.VNDB)
+                else self.cover(self.vndb_picture(vn), CacheGroup.VNDB)
                 for vn, match in zip(results, matches, strict=True)
             )
         )
@@ -277,6 +297,7 @@ class Composer:
             card(
                 image=image,
                 subtitle=match.subject.display_title if match.subject else vn.display_title,
+                ref=vn.id,
                 desc=[*match_lines(match), *vn_lines(vn)],
                 ratings=rating_data(match.subject, vn),
                 badge=badges[index] if index < len(badges) else "",
@@ -292,6 +313,7 @@ class Composer:
             card(
                 image=image,
                 subtitle=item.display_title,
+                ref=item.vndb_id or f"b{item.id}",
                 desc=bangumi_lines(item, compact=True),
                 ratings=rating_data(item),
                 badge=badges[index] if index < len(badges) else "",
@@ -328,6 +350,8 @@ class Composer:
             card(
                 image=image,
                 subtitle=character.display_name,
+                ref=character.vns[0].id if len(character.vns or []) == 1 else "",
+                work_title=character.vns[0].title if len(character.vns or []) == 1 else "",
                 desc=character_lines(character, options=options, ignore_vns=ignore_vns),
                 image_top=True,
             )
@@ -350,6 +374,8 @@ class Composer:
             return Layout.GALLERY, gallery(cards=cards, title=title, subtitle=subtitle)
         head = cards[0]
         return Layout.FEATURE, feature(
+            ref=head.get("ref", ""),
+            work_title=head.get("work_title", ""),
             main_image=str(head.get("image", "")),
             subtitle=str(head.get("subtitle", "")) or subtitle,
             info=head.get("desc") or [],
@@ -432,6 +458,7 @@ class BaseCommand(Composer, ABC):
     def __init__(self, runtime: AtelierRuntime, event: AstrMessageEvent) -> None:
         super().__init__(runtime)
         self.event = event
+        self.sheet: Sheet | None = None
 
     # -- 环境 -------------------------------------------------------------- #
 
@@ -452,10 +479,22 @@ class BaseCommand(Composer, ABC):
         layout: Layout | None = None,
         options: dict[str, Any] | None = None,
     ) -> MessageEventResult:
-        """渲染成图片；渲染不可用时按配置降级为纯文本。"""
+        """公开资料走模板，个人记录固定本机绘制。"""
+        self.sheet = None
+        if hasattr(self.runtime, "choices"):
+            data, self.sheet = self.runtime.choices.prepare(dict(data))
+        if data.get("private"):
+            if data.get("shelf_page"):
+                return self.event.chain_result([await shelf_card(data)])
+            plain = self.runtime.renderer.plain_text(data)
+            return self.event.chain_result(
+                [await note(plain, data.get("title", "个人游戏库"), week=data.get("week"))]
+            )
         try:
             url = await self.render(layout or self.layout, data, options=options)
         except RenderException as error:
+            if is_qq(self.event):
+                return self.event.chain_result([await note(self.runtime.renderer.plain_text(data))])
             if not self.settings.basic.text_fallback:
                 raise
             logger.warning("%s 渲染失败，降级为纯文本：%s", _LOG, error.message)

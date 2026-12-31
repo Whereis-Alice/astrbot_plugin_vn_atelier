@@ -2,15 +2,29 @@
 
 [返回首页](../README.md) · [配置指南](configuration.md)
 
-以下展示评分档案、每日简讯，以及四种版式与配色。所有作品、角色、会社、简介和评分都是虚构示例，不代表真实 Bangumi / VNDB 条目。封面与截图由代码绘制，不含第三方美术素材。
+以下展示评分档案、每日简讯，以及四种版式和七套主题。所有作品、角色、会社、简介和评分都是虚构示例，不代表真实 Bangumi / VNDB 条目。封面与截图由代码绘制，不含第三方美术素材。
 
 <img src="preview/bangumi_feature.jpg" alt="Bangumi 游戏档案：10分制评分、制作信息与投票分布">
 
 <img src="preview/bangumi_daily.jpg" alt="每日发售纪念卡：Bangumi 与 VNDB 分开显示各自评分">
 
+## 管理页与个人书架
+
+![管理页首页](preview/atelier.webp)
+
+<img src="preview/library.webp" width="480" alt="QQ 个人库，含编号、游玩次数和时长">
+
+书架和周报在服务器本机绘制。[连接 Playnite](playnite.md)
+
+## 三套独立设计
+
+| 暮海站 | 纸上映画 | 夜场票根 |
+| --- | --- | --- |
+| ![暮海站](../pages/atelier/assets/seaside.webp) | ![纸上映画](../pages/atelier/assets/folio.webp) | ![夜场票根](../pages/atelier/assets/cinema.webp) |
+
 ## 独立推送栏目
 
-精选、清单、新作分别发图，不拼成一张精选卡。开启方式与来源见[每日推送说明](daily-push.md)。
+这里展示分栏模式，也可以在管理页切换为单图摘要。开启方式与来源见[每日推送说明](daily-push.md)。
 
 <img src="preview/daily_same_work_birthdays.jpg" alt="精选生日：同一作品两位寿星一起展示，附作品评分">
 
@@ -39,4 +53,4 @@
 </tr>
 </table>
 
-版式由指令自动选择，配色随时可以换：`工房 主题 青瓷`。
+版式由指令自动选择，可用指令切换主题，例如 `工房 主题 青瓷`。

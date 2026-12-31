@@ -144,31 +144,42 @@ class PushCommand(BaseCommand):
         umo = self.event.unified_msg_origin
         schedule = self.settings.schedule
 
-        if raw in _ON_WORDS:
-            added = await self.runtime.subscription.add(umo)
-            hint = (
-                "" if schedule.use_subscription else "（注意：当前配置为按白名单推送，订阅不生效）"
-            )
-            filter_hint = f"全局排除：{self.settings.content_filter.summary}。"
-            yield self.text(
-                f"已订阅每日推送，计划每天 {schedule.push_time} 查询后分别发图。\n栏目：{self._columns()}。{filter_hint}{hint}"
-                if added
-                else "本会话已经订阅过了。"
-            )
-            return
+        from ..dispatch import NAMES, Policy
 
+        fixed = umo in self.runtime.subscription.whitelist()
         if raw in _OFF_WORDS:
             removed = await self.runtime.subscription.remove(umo)
-            yield self.text("已关闭每日简讯推送。" if removed else "本会话尚未订阅。")
+            if fixed:
+                yield self.text("本会话仍在配置白名单中，仍会收到推送。请管理员一并调整白名单。")
+            else:
+                yield self.text("已关闭每日简讯推送。" if removed else "本会话尚未订阅。")
             return
-
+        publisher = getattr(self.runtime, "publisher", None)
+        state = ""
+        if raw in _ON_WORDS:
+            added = await self.runtime.subscription.add(umo)
+            if added and not fixed and publisher:
+                await publisher.new_subscription(umo)
+            state = "已订阅每日推送。" if added else "本会话已经订阅过了。"
         subscribed = await self.runtime.subscription.contains(umo)
-        mode = "订阅制" if schedule.use_subscription else "白名单"
+        active = fixed or (subscribed and schedule.use_subscription)
+        default = Policy.default(self.settings)
+        policy = (await publisher.policies()).get(umo, default) if publisher else default
+        columns = "、".join(NAMES[k] for k in policy.columns) or "全部关闭"
+        source = "白名单" if fixed else "订阅" if subscribed else "未订阅"
+        note = "订阅暂不生效，目前仅向白名单推送。" if subscribed and not active else ""
         yield self.text(
-            f"每日简讯：{'已订阅' if subscribed else '未订阅'}\n"
-            f"推送时间：{schedule.push_time}\n"
-            f"推送模式：{mode}\n"
-            f"推送栏目：{self._columns()}\n"
-            f"全局排除：{self.settings.content_filter.summary}\n"
-            "发送「工房 推送 开启」或「工房 推送 关闭」调整。"
+            "\n".join(
+                x
+                for x in (
+                    state,
+                    f"每日简讯 · {source} · {'已生效' if active and policy.columns else '未启用'}",
+                    f"推送时间：{policy.time} · {'单图摘要' if policy.short else '分栏推送'}",
+                    f"推送栏目：{columns}",
+                    f"全局排除：{self.settings.content_filter.summary}",
+                    note,
+                    "发送「工房 推送 开启」或「工房 推送 关闭」调整。",
+                )
+                if x
+            )
         )

@@ -29,6 +29,8 @@ class VndbIdCommand(BaseCommand):
 
     async def _touchgal_extra(self, vn_id: str) -> tuple[list[str], list[Base64]]:
         """按 VNDB ID 去 TouchGal 找简介与预览图。任何失败都返回空。"""
+        if not self.settings.basic.resources:
+            return [], []
         try:
             results, _ = await self.runtime.touchgal.request_vn_by_search(CommandType.ID, vn_id)
             html = await self.runtime.touchgal.request_html(results[0].uniqueId)

@@ -151,6 +151,7 @@ class BasicSettings:
     """下载资源最多展示多少条，0 表示全部。"""
 
     text_fallback: bool = True
+    resources: bool = True
     """渲染失败时是否退回纯文本输出。"""
 
 
@@ -331,17 +332,20 @@ class PushFilterSettings:
     """每日推送的全局排除项。"""
 
     exclude_ai: bool = False
+    exclude_generated: bool = False
     exclude_keywords: tuple[str, ...] = ()
 
     @property
     def enabled(self) -> bool:
-        return self.exclude_ai or bool(self.exclude_keywords)
+        return self.exclude_ai or self.exclude_generated or bool(self.exclude_keywords)
 
     @property
     def summary(self) -> str:
         parts = []
         if self.exclude_ai:
             parts.append("AI相关")
+        if self.exclude_generated:
+            parts.append("生成式素材")
         if self.exclude_keywords:
             parts.append(f"自定义关键词 {len(self.exclude_keywords)} 项")
         return "、".join(parts) if parts else "未启用"
@@ -370,10 +374,28 @@ class LimitSettings:
 
 
 @dataclass(slots=True)
+class LibrarySettings:
+    adapter: str = ""
+    group: str = ""
+    account: str = ""
+    port: int = 0
+
+
+@dataclass(slots=True)
+class TranslationSettings:
+    enabled: bool = False
+    providers: tuple[str, ...] = ()
+    timeout: int = 12
+    ttl: int = 30
+
+
+@dataclass(slots=True)
 class Settings:
     """插件的全部配置。由 runtime 在每次加载时重新构造。"""
 
     basic: BasicSettings = field(default_factory=BasicSettings)
+    library: LibrarySettings = field(default_factory=LibrarySettings)
+    translation: TranslationSettings = field(default_factory=TranslationSettings)
     render: RenderSettings = field(default_factory=RenderSettings)
     safety: SafetySettings = field(default_factory=SafetySettings)
     bangumi: BangumiSettings = field(default_factory=BangumiSettings)
@@ -405,6 +427,7 @@ class Settings:
             forward_limit=_as_int(basic_raw.get("forwardLimit"), 10, 0, 200),
             resource_limit=_as_int(basic_raw.get("resourceLimit"), 0, 0, 100),
             text_fallback=_as_bool(basic_raw.get("textFallback"), True),
+            resources=_as_bool(basic_raw.get("enableResources"), True),
         )
 
         render_raw = _section(config, "renderSetting")
@@ -541,6 +564,7 @@ class Settings:
         filter_raw = _section(config, "filterSetting")
         content_filter = PushFilterSettings(
             exclude_ai=_as_bool(filter_raw.get("excludeAI"), False),
+            exclude_generated=_as_bool(filter_raw.get("excludeGenerated"), False),
             exclude_keywords=_parse_keywords(filter_raw.get("excludeKeywords")),
         )
 
@@ -560,7 +584,31 @@ class Settings:
         if safety.enable_nsfw and not safety.touchgal_token:
             problems.append("安全设置-已开启 NSFW 但未填写 TouchGal Token，站点仍会按 SFW 返回")
 
+        lib = _section(config, "librarySetting")
+        adapter, group, account = (_as_str(lib.get(k)) for k in ("adapter", "group", "account"))
+        port = _as_int(lib.get("port"), 0)
+        if not re.fullmatch(r"[^:\s@]{1,100}", adapter) or not all(
+            re.fullmatch(r"[1-9][0-9]{3,17}", v) for v in (group, account)
+        ):
+            if account or group or port:
+                problems.append("个人库账号或群设置不完整，已停用 Playnite 绑定与同步")
+            adapter = group = account = ""
+            port = 0
+        if port and not 1024 <= port <= 65535:
+            problems.append("同步端口超出范围，已停用 Playnite 同步")
+            port = 0
+        tr = _section(config, "translationSetting")
+        translation = TranslationSettings(
+            _as_bool(tr.get("enabled"), False),
+            tuple(dict.fromkeys(_as_list(tr.get("providers"))))[:12],
+            _as_int(tr.get("timeout"), 12, 3, 40),
+            _as_int(tr.get("ttlDays"), 30, 0, 180),
+        )
+        if translation.enabled and not translation.providers:
+            problems.append("推送翻译尚未选择供应商，将保留原文")
         return cls(
+            library=LibrarySettings(adapter, group, account, port),
+            translation=translation,
             basic=basic,
             render=render,
             safety=safety,

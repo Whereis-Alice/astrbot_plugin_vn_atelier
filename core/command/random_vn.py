@@ -80,6 +80,13 @@ class RandomCommand(BaseCommand):
             info.insert(0, f"{third[0]}：{third[1]}")
 
         return feature(
+            ref=(
+                third[1].lower()
+                if len(third) >= 2 and third[0].lower().startswith("vndb")
+                else (subject.vndb_id or f"b{subject.id}")
+                if subject
+                else ""
+            ),
             main_image=await self.cover(subject.cover, CacheGroup.BANGUMI)
             if subject and subject.cover
             else await self.cover(game.banner, CacheGroup.TOUCHGAL),
@@ -103,6 +110,7 @@ class RandomCommand(BaseCommand):
         info.append("数据源：VNDB")
         covers = await self.vndb_covers([vn])
         return feature(
+            ref=vn.id,
             main_image=await self.cover(subject.cover, CacheGroup.BANGUMI)
             if subject and subject.cover
             else covers[0]
@@ -124,7 +132,9 @@ class RandomCommand(BaseCommand):
         data: dict[str, Any] | None = None
 
         waiting = self.runtime.touchgal.cooldown
-        if waiting:
+        if not self.settings.basic.resources:
+            data = await self._from_vndb()
+        elif waiting:
             # 站点正处于浏览器验证熔断期，这一趟注定 403，直接省掉。
             logger.info("%s TouchGal 验证冷却中（剩余 %ss），本次改用 VNDB 抽取", _LOG, waiting)
         else:

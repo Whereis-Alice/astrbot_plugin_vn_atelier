@@ -6,7 +6,7 @@
       <div class="ft-top">
         {% if main_image %}<img class="ft-cover{% if image_top %} image--top{% endif %}" src="{{ main_image | safe }}" alt="">{% endif %}
         <div class="ft-main">
-          {% if subtitle %}<h2 class="ft-name">{{ subtitle | safe }}</h2>{% endif %}
+          {% if subtitle %}<h2 class="ft-name">{% if number %}<span class="serial">{{ number }}</span>{% endif %}{{ subtitle | safe }}</h2>{% endif %}
           {{ vna_ratings(ratings) }}
           {% if info_html %}<div class="ft-info">{{ info_html | safe }}</div>{% endif %}
           {% if desc_html %}<div class="ft-desc">{{ desc_html | safe }}</div>{% endif %}

@@ -147,7 +147,16 @@ class BangumiData:
     async def match_vn(self, vn: VndbVnResponse) -> BangumiMatch:
         if not self.settings.bangumi.enabled or not self.settings.bangumi.enrich:
             return BangumiMatch(status="disabled")
-        return await self._cached(f"match:{vn.id}", lambda: self._resolve(vn))
+        evidence = (
+            vn.id,
+            vn.title,
+            vn.alttitle,
+            (vn.released or "")[:4],
+            tuple(link.get("url", "") for link in vn.extlinks),
+            tuple(t.title for t in vn.titles or []),
+            tuple(vn.aliases or []),
+        )
+        return await self._cached(f"match:{evidence!r}", lambda: self._resolve(vn))
 
     async def match_character(
         self, character: VndbCharacterResponse, subjects: Sequence[BangumiSubject]

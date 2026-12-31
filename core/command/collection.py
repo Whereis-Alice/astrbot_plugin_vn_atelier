@@ -1,13 +1,12 @@
 """收藏清单：工房 收藏 / 取消收藏 / 清单。
 
-上游没有这个功能。收藏项按 VNDB ID 存储，加入时顺便去 VNDB 取一次
-标题，这样清单里显示的是作品名而不是一串 ID。数据存在 AstrBot 的
-KV 存储里，按「平台:用户」隔离，群成员之间互不干扰。
+按来源编号保存标题和类型。运行时从旧 KV 迁移到个人数据库，按账号隔离。
 """
 
 from __future__ import annotations
 
 from collections.abc import AsyncIterator, Sequence
+from math import ceil
 
 from astrbot.api.event import MessageEventResult
 
@@ -37,10 +36,12 @@ class _CollectionBase(BaseCommand):
     @property
     def owner(self) -> str:
         """收藏的归属键：同一个人在不同平台各有一份清单。"""
-        return f"{self.event.get_platform_name()}:{self.event.get_sender_id()}"
+        return self.runtime.library.binding.check(self.event)
 
     def parse_id(self, value: str) -> tuple[str, CommandType]:
         raw = self.require(value).lower()
+        if raw.startswith("b") and raw[1:].isdigit():
+            return raw, CommandType.VN
         real_type = ID_PREFIX_TO_COMMAND.get(raw[0])
         if real_type is None or not raw[1:].isdigit():
             raise ArgsOrNullException(self.command.value, raw)
@@ -100,7 +101,11 @@ class CollectListCommand(_CollectionBase):
     def _groups(entries: Sequence[CollectionEntry]) -> list[dict]:
         blocks: list[dict] = []
         for kind, name in _KIND_LABELS.items():
-            rows = [row(entry.id, entry.label) for entry in entries if entry.kind == kind]
+            rows = [
+                {**row(entry.id, entry.label), "ref": entry.id if kind == "vn" else ""}
+                for entry in entries
+                if entry.kind == kind
+            ]
             if rows:
                 blocks.append(group(name, rows))
         return blocks
@@ -118,15 +123,24 @@ class CollectListCommand(_CollectionBase):
             yield self.text("收藏夹还是空的。用「工房 收藏 v17」把感兴趣的条目加进来。")
             return
 
+        raw = value.strip()
+        if raw and (not raw.isdecimal() or len(raw) > 3):
+            raise Tips("请发送「工房 清单」或「工房 清单 2」翻页。")
+        pages = ceil(len(entries) / 8)
+        page = int(raw or "1")
+        if not 1 <= page <= pages:
+            raise Tips(f"收藏夹共 {pages} 页。")
         data = panel(
-            groups=self._groups(entries),
+            groups=self._groups(entries[8 * (page - 1) : 8 * page]),
             title="我的收藏",
-            subtitle=f"共 {len(entries)} 项 · 按加入时间倒序",
+            subtitle=f"共 {len(entries)} 项 · 按加入时间倒序 · 第 {page}/{pages} 页",
             notes=(
+                f"工房 清单 {page + 1} —— 下一页" if page < pages else "最后一页",
                 "工房 收藏 <VNDB ID> —— 加入收藏",
                 "工房 取消收藏 <VNDB ID> —— 移出收藏",
                 "工房 ID <VNDB ID> —— 查看条目详情",
                 "工房 清单 清空 —— 清空整份收藏夹",
             ),
         )
+        data["private"] = True
         yield await self.picture(data)

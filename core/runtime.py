@@ -26,6 +26,13 @@ from .service import (
     Subscription,
 )
 from .service.bangumi import BangumiData
+from .service.choices import Choices
+from .service.discovery import Discovery
+from .service.library import Binding, Library
+from .service.playnite import PlayniteBridge
+from .service.releases import Releases
+from .service.storage import Storage
+from .service.translation import Translator
 from .settings import Settings
 from .types import THEME_LABELS, Theme
 
@@ -59,7 +66,17 @@ class AtelierRuntime:
         self.renderer = Renderer(self.settings, resources)
         self.cooldown = Cooldown(self.settings)
         self.subscription = Subscription(store, self.settings)
-        self.collection = Collection(store)
+        self.db = Storage(data_dir)
+        self.translator = Translator(
+            getattr(store, "context", None), self.settings.translation, self.db
+        )
+        self.choices = Choices()
+        lib = self.settings.library
+        self.library = Library(self.db, Binding(lib.adapter, lib.group, lib.account))
+        self.bridge = PlayniteBridge(self.library, lib.port)
+        self.releases = Releases(self.vndb, self.library, not self.settings.safety.enable_nsfw)
+        self.discovery = Discovery(self.vndb, self.releases)
+        self.collection = Collection(store, self.db)
 
     # -- 生命周期 ---------------------------------------------------------- #
 
@@ -80,10 +97,15 @@ class AtelierRuntime:
         await self.http.initialize()
         await self.downloader.initialize()
         await self.cache.initialize()
+        await self.db.initialize()
+        await self.bridge.initialize()
 
     async def terminate(self) -> None:
         """释放资源。任一环节失败都不影响其余环节。"""
+        if hasattr(self, "publisher"):
+            await self.publisher.terminate()
         for name, target in (
+            ("Playnite", self.bridge),
             ("Bangumi", self.bangumi),
             ("缓存", self.cache),
             ("下载器", self.downloader),

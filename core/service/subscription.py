@@ -1,12 +1,11 @@
 """持久化状态：推送订阅与收藏清单。
 
-两者都放在 AstrBot 提供的插件 KV 存储里，不额外建数据库文件，卸载插件
-时数据随之清理。KV 只支持 JSON 可序列化的值，因此收藏条目落盘时用
-朴素的 dict，读出来再还原成模型。
+订阅保留宿主 KV。收藏按用户首次读取时事务迁移，保留原键以便核对与回退。
 """
 
 from __future__ import annotations
 
+import asyncio
 import time
 from typing import Any, Protocol
 
@@ -16,6 +15,7 @@ from astrbot.core.platform.message_type import MessageType
 from pydantic import BaseModel, Field
 
 from ..settings import Settings
+from .storage import Storage
 
 _LOG = "[Gal工房]"
 
@@ -54,6 +54,7 @@ class Subscription:
 
     def __init__(self, store: KvStore, settings: Settings) -> None:
         self._store = store
+        self._write_lock = asyncio.Lock()
         self._settings = settings
 
     async def all(self) -> list[str]:
@@ -68,21 +69,23 @@ class Subscription:
 
     async def add(self, umo: str) -> bool:
         """订阅。已订阅时返回 False。"""
-        current = await self.all()
-        if umo in current:
-            return False
-        current.append(umo)
-        await self._store.put_kv_data(_PUSH_KEY, current)
-        return True
+        async with self._write_lock:
+            current = await self.all()
+            if umo in current:
+                return False
+            current.append(umo)
+            await self._store.put_kv_data(_PUSH_KEY, current)
+            return True
 
     async def remove(self, umo: str) -> bool:
         """退订。原本未订阅时返回 False。"""
-        current = await self.all()
-        if umo not in current:
-            return False
-        current.remove(umo)
-        await self._store.put_kv_data(_PUSH_KEY, current)
-        return True
+        async with self._write_lock:
+            current = await self.all()
+            if umo not in current:
+                return False
+            current.remove(umo)
+            await self._store.put_kv_data(_PUSH_KEY, current)
+            return True
 
     def whitelist(self) -> list[str]:
         """把配置里的「平台id-群聊id」白名单转成会话标识。"""
@@ -141,16 +144,17 @@ class CollectionEntry(BaseModel):
 class Collection:
     """每用户的「想玩 / 收藏」清单。"""
 
-    def __init__(self, store: KvStore) -> None:
+    def __init__(self, store: KvStore, db: Storage | None = None) -> None:
         self._store = store
+        self.db = db
+        self._write_lock = asyncio.Lock()
 
     @staticmethod
     def _key(owner: str) -> str:
         return f"{_COLLECTION_PREFIX}{owner}"
 
-    async def list(self, owner: str) -> list[CollectionEntry]:
-        """按加入时间倒序返回收藏条目。"""
-        raw = await self._store.get_kv_data(self._key(owner), [])
+    async def _legacy(self, owner: str) -> list[CollectionEntry]:
+        raw = await self._store.get_kv_data(self._key(owner.split("@")[0]), [])
         if not isinstance(raw, list):
             return []
         entries: list[CollectionEntry] = []
@@ -164,28 +168,97 @@ class Collection:
         entries.sort(key=lambda entry: entry.added_at, reverse=True)
         return entries
 
+    async def migrate(self, owner: str) -> None:
+        if not self.db or await self.db.query("SELECT 1 FROM imported WHERE owner=?", owner):
+            return
+        entries = await self._legacy(owner)
+
+        def insert(conn):
+            if conn.execute("SELECT 1 FROM imported WHERE owner=?", (owner,)).fetchone():
+                return
+            for entry in entries:
+                conn.execute(
+                    "INSERT OR IGNORE INTO favorite VALUES(?,?,?,?,?)",
+                    (owner, entry.id, entry.title, entry.kind, entry.added_at),
+                )
+            size = conn.execute("SELECT count(*) FROM favorite WHERE owner=?", (owner,)).fetchone()[
+                0
+            ]
+            if size != len({e.id for e in entries}):
+                raise ValueError("旧收藏核对失败，已保留原记录")
+            conn.execute("INSERT INTO imported VALUES(?,?)", (owner, size))
+
+        await self.db.run(insert, write=True)
+
+    async def list(self, owner: str) -> list[CollectionEntry]:
+        if not self.db:
+            return await self._legacy(owner)
+        await self.migrate(owner)
+        rows = await self.db.query(
+            "SELECT ref AS id,title,kind,added AS added_at FROM favorite WHERE owner=? ORDER BY added DESC",
+            owner,
+        )
+        return [CollectionEntry(**r) for r in rows]
+
     async def add(self, owner: str, entry: CollectionEntry) -> bool:
         """加入收藏。已存在或已达上限时返回 False。"""
-        entries = await self.list(owner)
-        if any(item.id == entry.id for item in entries):
-            return False
-        if len(entries) >= _MAX_COLLECTION:
-            return False
-        entries.append(entry)
-        await self._save(owner, entries)
-        return True
+        if self.db:
+            await self.migrate(owner)
+            return bool(
+                await self.db.execute(
+                    """INSERT OR IGNORE INTO favorite SELECT ?,?,?,?,?
+                    WHERE (SELECT count(*) FROM favorite WHERE owner=?)<?""",
+                    owner,
+                    entry.id,
+                    entry.title,
+                    entry.kind,
+                    entry.added_at,
+                    owner,
+                    _MAX_COLLECTION,
+                )
+            )
+        async with self._write_lock:
+            entries = await self.list(owner)
+            if any(item.id == entry.id for item in entries):
+                return False
+            if len(entries) >= _MAX_COLLECTION:
+                return False
+            entries.append(entry)
+            await self._save(owner, entries)
+            return True
 
     async def remove(self, owner: str, entry_id: str) -> CollectionEntry | None:
         """移除收藏，返回被移除的条目；不存在时返回 None。"""
-        entries = await self.list(owner)
-        target = next((item for item in entries if item.id == entry_id), None)
-        if target is None:
-            return None
-        await self._save(owner, [item for item in entries if item.id != entry_id])
-        return target
+        if self.db:
+            await self.migrate(owner)
 
-    async def clear(self, owner: str) -> None:
-        await self._store.delete_kv_data(self._key(owner))
+            def pop(conn):
+                old = conn.execute(
+                    "SELECT ref AS id,title,kind,added AS added_at FROM favorite WHERE owner=? AND ref=?",
+                    (owner, entry_id),
+                ).fetchone()
+                if not old:
+                    return None
+                conn.execute("DELETE FROM favorite WHERE owner=? AND ref=?", (owner, entry_id))
+                return CollectionEntry(**dict(old))
+
+            return await self.db.run(pop, write=True)
+        async with self._write_lock:
+            entries = await self.list(owner)
+            target = next((item for item in entries if item.id == entry_id), None)
+            if target is None:
+                return None
+            await self._save(owner, [item for item in entries if item.id != entry_id])
+            return target
+
+    async def clear(self, owner: str) -> int:
+        if self.db:
+            await self.migrate(owner)
+            return await self.db.execute("DELETE FROM favorite WHERE owner=?", owner)
+        async with self._write_lock:
+            size = len(await self.list(owner))
+            await self._store.delete_kv_data(self._key(owner))
+            return size
 
     async def full(self, owner: str) -> bool:
         return len(await self.list(owner)) >= _MAX_COLLECTION

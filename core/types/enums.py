@@ -62,6 +62,9 @@ class Theme(str, Enum):
     SAKURA = "sakura"
     CELADON = "celadon"
     NOIR = "noir"
+    SEASIDE = "seaside"
+    FOLIO = "folio"
+    CINEMA = "cinema"
 
     def __str__(self) -> str:
         return self.value
@@ -83,6 +86,9 @@ THEME_LABELS: Final[dict[Theme, str]] = {
     Theme.SAKURA: "樱色",
     Theme.CELADON: "青瓷",
     Theme.NOIR: "墨影",
+    Theme.SEASIDE: "暮海站",
+    Theme.FOLIO: "纸上映画",
+    Theme.CINEMA: "夜场票根",
 }
 """主题的中文展示名，用于「工房 主题」指令与帮助卡。"""
 
@@ -108,7 +114,7 @@ LAYOUT_OF_COMMAND: Final[dict[CommandType, Layout]] = {
 
 VNDB_FIELDS: Final[dict[str, str]] = {
     "vn": (
-        "id,average,rating,votecount,extlinks.url,released,length_minutes,platforms,aliases,description,"
+        "id,average,rating,votecount,extlinks.url,released,length_minutes,length_votes,languages,platforms,aliases,description,"
         "developers{id,original,name},titles{lang,title,official},"
         "image{url,sexual},alttitle,title"
     ),

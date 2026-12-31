@@ -65,6 +65,10 @@ class VndbVnResponse(BaseModel):
     extlinks: list[dict[str, str]] = Field(default_factory=list)
     released: str | None = None
     length_minutes: int | None = None
+    length_votes: int | None = None
+    languages: list[str] = Field(default_factory=list)
+    tags: list[dict[str, Any]] = Field(default_factory=list)
+    relations: list[dict[str, Any]] = Field(default_factory=list)
     platforms: list[str] | None = None
     aliases: list[str] | None = None
     developers: list[Developer] | None = None
@@ -227,8 +231,8 @@ class RecommendSession(BaseModel):
     pending: list[TouchGalResponse] = Field(default_factory=list)
     """已拉取但尚未渲染的候选。"""
 
-    ready: list[str] = Field(default_factory=list)
-    """已渲染好的图片 URL 队列。"""
+    ready: list[tuple[str, Any]] = Field(default_factory=list)
+    """已渲染好的图片 URL 与对应的候选编号表。"""
 
     total: int = 0
     """搜索命中的候选总数。"""

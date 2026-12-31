@@ -18,6 +18,7 @@ AstrBot 的 t2i 端点只接受「一整段模板字符串 + 一份数据」，J
 
 from __future__ import annotations
 
+import base64
 import html
 import re
 from collections.abc import Mapping
@@ -76,7 +77,11 @@ class Renderer:
 
     def _theme_css(self, theme: Theme) -> str:
         if theme not in self._themes:
-            self._themes[theme] = self._read("theme", f"{theme.value}.css")
+            css = self._read("theme", f"{theme.value}.css")
+            if theme is Theme.SEASIDE:
+                art = (self._resources / "theme" / "platform.webp").read_bytes()
+                css = css.replace("__PLATFORM__", base64.b64encode(art).decode("ascii"))
+            self._themes[theme] = css
         return self._themes[theme]
 
     def template(self, layout: Layout) -> str:
@@ -237,7 +242,9 @@ class Renderer:
 
     @staticmethod
     def _card_text(card: Mapping[str, Any]) -> str:
-        headline = " ".join(str(card[key]) for key in ("badge", "subtitle") if card.get(key))
+        headline = " ".join(
+            str(card[key]) for key in ("number", "badge", "subtitle") if card.get(key)
+        )
         lines = [headline] if headline else []
         lines.extend(str(item) for item in card.get("desc") or [])
         lines.extend(Renderer._rating_lines(card, lines))
@@ -296,5 +303,7 @@ class Renderer:
             if data.get(key):
                 blocks.append("\n".join(str(item) for item in data[key]))
 
+        if data.get("ticket"):
+            blocks.append(f"{data['action_line']}\n工房 看 {data['ticket']}-1")
         text = "\n\n".join(block for block in blocks if block.strip())
         return text or "暂无可展示的内容。"

@@ -49,12 +49,22 @@ class PushContentFilter:
             if settings.exclude_ai
             else settings.exclude_keywords
         )
-        self._terms = tuple(
-            dict.fromkeys(
-                _normalise(term)
-                for term in source_terms
-                if _normalise(term)
+        if settings.exclude_generated:
+            source_terms = (
+                *source_terms,
+                "AI-generated",
+                "AI generated",
+                "AIGC",
+                "生成AI",
+                "AI绘图",
+                "AI作画",
+                "AI生成",
+                "生成式素材",
+                "AIイラスト",
+                "AI画像生成",
             )
+        self._terms = tuple(
+            dict.fromkeys(_normalise(term) for term in source_terms if _normalise(term))
         )
 
     @property
@@ -68,9 +78,7 @@ class PushContentFilter:
         compact = _compact(source)
         for term in self._terms:
             if _ASCII_WORD.fullmatch(term):
-                token = re.compile(
-                    rf"(?<![a-z0-9]){re.escape(term)}(?![a-z0-9])", re.IGNORECASE
-                )
+                token = re.compile(rf"(?<![a-z0-9]){re.escape(term)}(?![a-z0-9])", re.IGNORECASE)
                 if token.search(source.replace(".", " ")):
                     return True
             elif _compact(term) in compact:
@@ -126,4 +134,3 @@ class PushContentFilter:
             return True
         subjects = subjects or {}
         return any(self.work_excluded(work, subjects.get(work.id)) for work in works)
-

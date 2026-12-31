@@ -93,6 +93,8 @@ class DailyDigest(CalendarComposer):
 
     async def _intro(self, vn_id: str) -> tuple[list[str], list[Base64]]:
         """去 TouchGal 找中文简介与预览图，失败时给一句占位说明。"""
+        if not self.settings.basic.resources:
+            return [_NO_INTRO], []
         try:
             results, _ = await self.runtime.touchgal.request_vn_by_search(
                 CommandType.EVENT_TIMED, vn_id
@@ -114,7 +116,9 @@ class DailyDigest(CalendarComposer):
             candidates = await self.runtime.vndb.request_event_vn_candidates(
                 date, limit=self.candidate_limit(1)
             )
-            candidates, matches = await self.filter_works(candidates, label="精选纪念日作品")
+            candidates, matches = await self.filter_works(
+                candidates, label="精选纪念日作品", limit=1
+            )
             if not candidates:
                 logger.info("%s 精选纪念日作品命中全局排除项，跳过该栏", _LOG)
                 return ""
@@ -140,6 +144,7 @@ class DailyDigest(CalendarComposer):
             else (await self.vndb_covers([vn]))[0]
         )
         data = feature(
+            ref=vn.id,
             main_image=cover,
             subtitle=subject.display_title if subject else vn.display_title,
             info=[*match_lines(match), *vn_lines(vn)],
