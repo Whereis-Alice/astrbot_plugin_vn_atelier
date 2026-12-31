@@ -19,6 +19,7 @@ STATES = {
     "paused": "搁置",
     "dropped": "弃坑",
     "owned": "已入库",
+    "recorded": "有游玩记录",
     "saved": "已收藏",
 }
 REF = re.compile(r"(?:[vb][1-9]\d{0,9}|l[0-9a-f]{32})", re.ASCII)
@@ -98,6 +99,28 @@ def _snapshot(db: sqlite3.Connection, owner: str) -> dict:
         times[item["local"]] = times.get(item["local"], 0) + item["seconds"]
         week[date.fromisoformat(item["day"]).weekday()] += item["seconds"]
 
+    # Never rewrite a Playnite ID or a manual override. Ignore cross-site joins
+    # when either side identifies several local works or the PC disagrees.
+    catalog = dict(
+        db.execute("SELECT bgm,vndb FROM catalog_links WHERE owner=? AND vndb!=''", (owner,))
+    )
+    occupied = {v for g in rows if (v := _local_links(g)[0])}
+    reverse: dict[str, set[str]] = {}
+    for game in rows:
+        bid = game["bgm"]
+        if game["manual"] is None and bid in catalog:
+            reverse.setdefault(catalog[bid], set()).add(bid)
+    for game in rows:
+        vid = catalog.get(game["bgm"])
+        if (
+            game["manual"] is None
+            and not game["vndb"]
+            and vid
+            and vid not in occupied
+            and len(reverse[vid]) == 1
+        ):
+            game["catalog"] = True
+            game["vndb"] = vid
     evidence: dict[str, set[str]] = {}
     for game in rows:
         vid, bid = _local_links(game)
@@ -139,6 +162,7 @@ def _snapshot(db: sqlite3.Connection, owner: str) -> dict:
                 "id": game["local"],
                 "title": game["title"],
                 "manual": game["manual"],
+                "catalog": game.get("catalog", False),
                 "present": bool(game["present"]),
             }
         )
@@ -152,7 +176,9 @@ def _snapshot(db: sqlite3.Connection, owner: str) -> dict:
         entry["last"] = max(entry["last"], game["last"])
         entry["updated"] = max(entry["updated"], game["updated"])
         entry["present"] |= bool(game["present"])
-        entry["status"] = entry["completion"] or ("playing" if entry["seconds"] else "owned")
+        entry["status"] = entry["completion"] or (
+            "recorded" if entry["seconds"] or entry["plays"] else "owned"
+        )
     for item in db.execute("SELECT * FROM favorite WHERE owner=? AND kind='vn'", (owner,)):
         entry = ensure(item["ref"], item["title"])
         entry["favorite"] = True
@@ -187,7 +213,7 @@ class Library:
 
     async def set_status(self, owner: str, ref: str, title: str, status: str) -> None:
         ref = ref_id(ref)
-        if status not in {*STATES, "auto"} or not owner:
+        if status not in {*STATES, "auto"} or status == "recorded" or not owner:
             raise ValueError("未知状态或用户")
 
         def update(db):

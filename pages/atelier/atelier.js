@@ -225,6 +225,8 @@ function render() {
   }[page]();
   if (page === "library" || page === "heart") drawList();
   if (page === "lang") drawProviders();
+  clearTimeout(catalogTimer);
+  if (page === "pc" && d.catalog?.running) catalogTimer = setTimeout(pollCatalog, 3000);
   loadCovers();
 }
 function poster(r, mini = false) {
@@ -341,7 +343,7 @@ function library() {
       button("search", "添加作品", "plus"),
     ) +
     `<section class="box"><div class="toolbar"><div class="row grow"><input id="query" type="search" value="${esc(query)}" placeholder="标题或编号" aria-label="筛选库中作品"><select id="sort" aria-label="排序方式">${options({ latest: "最近更新", last: "最近游玩", seconds: "时长最多", title: "标题顺序" }, sort)}</select></div><small id="count"></small></div>
- ${wish ? "" : tabs({ "": "全部", playing: "在玩", wish: "想玩", done: "玩过", paused: "搁置", dropped: "弃坑", owned: "已入库", saved: "收藏", local: "待关联", removed: "已移除" }, selection, "data-filter")}
+ ${wish ? "" : tabs({ "": "全部", playing: "在玩", wish: "想玩", done: "玩过", paused: "搁置", dropped: "弃坑", owned: "已入库", recorded: "有游玩记录", saved: "收藏", local: "待关联", removed: "已移除" }, selection, "data-filter")}
  <div class="rule"></div><div id="list"></div></section>`
   );
 }
@@ -377,7 +379,7 @@ function details(ref) {
   const links = r.local
     .map(
       (l) =>
-        `<div class="info"><strong>${esc(l.title)}</strong><br>${l.manual === null ? "使用本地关联" : l.manual ? "手动关联至 " + esc(l.manual) : "已取消关联"}<div class="flex">${button("match", "关联作品", "link", "outline", `data-local="${esc(l.id)}"`)}${l.manual !== null ? button("automatic", "跟随本地", "", "ghost", `data-local="${esc(l.id)}"`) : ""}${r.vndb || r.bgm ? button("unlink", "解除关联", "", "sectionMore", `data-local="${esc(l.id)}"`) : ""}</div></div>`,
+        `<div class="info"><strong>${esc(l.title)}</strong><br>${l.catalog ? "来自 Bangumi 公开外链 · " + esc(r.bgm) : l.manual === null ? "使用本地关联" : l.manual ? "手动关联至 " + esc(l.manual) : "已取消关联"}<div class="flex">${button("match", "关联作品", "link", "outline", `data-local="${esc(l.id)}"`)}${l.manual !== null ? button("automatic", "跟随本地", "", "ghost", `data-local="${esc(l.id)}"`) : ""}${r.vndb || r.bgm ? button("unlink", "解除关联", "", "sectionMore", `data-local="${esc(l.id)}"`) : ""}</div></div>`,
     )
     .join("");
   modal(
@@ -389,7 +391,7 @@ function details(ref) {
    ["最近游玩", time(r.last)],
    ["本周新增", hours(r.week) + " 小时"],
  ])}</div></div>
- <div class="rule"></div><div class="form"><label>游玩状态<div class="row"><select id="changeState">${options({ ...d.states, auto: r.local.length ? "取消标记 · 跟随 Playnite" : "移除工房状态" }, r.manual ? r.status : r.local.length ? "auto" : r.status)}</select>${button("setState", "保存", "check")}</div></label>
+ <div class="rule"></div><div class="form"><label>游玩状态<div class="row"><select id="changeState">${options({ ...Object.fromEntries(Object.entries(d.states).filter(([k]) => k !== "recorded")), auto: r.local.length ? "取消标记 · 跟随 Playnite" : "移除工房状态" }, r.manual ? r.status : r.local.length ? "auto" : r.status)}</select>${button("setState", "保存", "check")}</div></label>
  <small>${r.manual ? "当前使用手动标记。" : "当前状态来自" + source + "。"}保存只影响工房记录，Playnite 的原始数据会保留。</small>
  ${r.vndb ? `<div class="split"><b>VNDB · ${esc(r.vndb)}</b>${button("release", "查看发行与关注", "bell", "outline")}</div>` : r.bgm ? `<div class="info">Bangumi · ${esc(r.bgm)}，尚未关联 VNDB。</div>` : ""}
  ${links}</div>`,
@@ -478,6 +480,43 @@ async function releaseInfo(r) {
   select.onchange = lookup;
   await lookup();
 }
+let catalogTimer;
+function catalogPanel() {
+  const c = d.catalog;
+  if (!c?.enabled) return "";
+  const matched = records().filter((r) => r.present && r.vndb).length;
+  const bgm = records().filter((r) => r.present && r.bgm && !r.vndb).length;
+  const fromBgm = records().filter((r) => r.present && r.local.some((l) => l.catalog)).length;
+  const note = c.running
+    ? `正在核对 ${c.processed} / ${c.total}`
+    : c.total
+      ? `上次核对 ${c.processed} 部，找到 ${c.linked} 条外链${c.errors ? "，有 " + c.errors + " 项未完成" : ""}。`
+      : "只采用唯一且无冲突的作品链接。";
+  return `<div class="box stack">${heading("作品编号", pill(c.automatic ? "同步后自动核对" : "手动核对"))}
+  ${facts([
+    ["已关联 VNDB", matched + " 部"],
+    ["通过 Bangumi 补全", fromBgm + " 部"],
+    ["仅关联 Bangumi", bgm + " 部"],
+  ])}
+  <p id="catalogProgress" role="status">${esc(note)}</p>
+  <div class="flex">${button("catalog", c.running ? "正在核对" : "核对 Bangumi 外链", "link", "outline", c.running || !bgm ? "disabled" : "")}</div></div>`;
+}
+async function pollCatalog() {
+  const panel = $("#catalogProgress");
+  if (!panel || page !== "pc") return;
+  try {
+    const c = await post("catalogStatus");
+    if (!panel.isConnected) return;
+    if (!c.running) {
+      await refresh();
+      return;
+    }
+    panel.textContent = `正在核对 ${c.processed} / ${c.total}`;
+    catalogTimer = setTimeout(pollCatalog, 3000);
+  } catch {
+    if (panel.isConnected) panel.textContent = "核对进展暂时不可用，请稍后刷新。";
+  }
+}
 function devices() {
   const x = d.device,
     dev = x.device;
@@ -503,10 +542,10 @@ function devices() {
      .map((r) => row(r, "点击查看本地记录并关联作品"))
      .join("") || "<p>目前没有需要关联的本地作品。</p>"
  }</div></div>
- <div class="box stack"><h2>连接步骤</h2><div><b>01　设置私人群</b><p>在插件配置中填写适配器实例、群号、QQ 号和本机监听端口。部署 HTTPS 同步地址并重载插件。</p></div>
+ <div class="stack">${catalogPanel()}<div class="box stack"><h2>连接步骤</h2><div><b>01　设置私人群</b><p>在插件配置中填写适配器实例、群号、QQ 号和本机监听端口。部署 HTTPS 同步地址并重载插件。</p></div>
  <div><b>02　安装扩展</b><p>从项目发布页下载 GalAtelier 安装包，在 Playnite 中打开。重启 Playnite 后进入「附加组件 → 扩展设置 → Gal 工房」。</p></div>
  <div><b>03　配对并同步</b><p>创建设备，将一次显示的密钥和完整 HTTPS 地址填入扩展。默认同步路径为 <code>${esc(x.route)}</code>。</p></div>
- <div><b>04　检查同步范围</b><p>使用游戏右键菜单手动加入或排除作品。更改只作用于同步范围，本机的时长、存档和启动参数保持原样。</p></div></div></section>`
+ <div><b>04　检查同步范围</b><p>使用游戏右键菜单手动加入或排除作品。更改只作用于同步范围，本机的时长、存档和启动参数保持原样。</p></div></div></div></section>`
   );
 }
 function deliveryPage() {
@@ -729,6 +768,12 @@ async function handle(btn) {
         "status",
         { ref: r.ref, title: r.title, status: $("#changeState").value },
         "已保存游玩状态",
+      );
+    case "catalog":
+      return confirmAction(
+        "核对公开条目",
+        "仅查询 Bangumi 作品编号，每次最多 100 条。作品标题、账号和游玩记录不会提交。已核对的外链会缓存，手动关联始终优先。",
+        () => update("catalog", { confirm: true }, "已检查需要核对的编号"),
       );
     case "match":
       return searchDialog(local, r.local.find((v) => v.id === local)?.title || r.title);

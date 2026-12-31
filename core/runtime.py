@@ -26,6 +26,7 @@ from .service import (
     Subscription,
 )
 from .service.bangumi import BangumiData
+from .service.catalog import Catalog
 from .service.choices import Choices
 from .service.discovery import Discovery
 from .service.library import Binding, Library
@@ -73,7 +74,8 @@ class AtelierRuntime:
         self.choices = Choices()
         lib = self.settings.library
         self.library = Library(self.db, Binding(lib.adapter, lib.group, lib.account))
-        self.bridge = PlayniteBridge(self.library, lib.port)
+        self.catalog = Catalog(self.library, self.bangumi, self.settings)
+        self.bridge = PlayniteBridge(self.library, lib.port, after_sync=self.catalog.launch)
         self.releases = Releases(self.vndb, self.library, not self.settings.safety.enable_nsfw)
         self.discovery = Discovery(self.vndb, self.releases)
         self.collection = Collection(store, self.db)
@@ -106,6 +108,7 @@ class AtelierRuntime:
             await self.publisher.terminate()
         for name, target in (
             ("Playnite", self.bridge),
+            ("目录核对", self.catalog),
             ("Bangumi", self.bangumi),
             ("缓存", self.cache),
             ("下载器", self.downloader),

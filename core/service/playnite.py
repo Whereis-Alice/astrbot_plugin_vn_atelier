@@ -81,7 +81,8 @@ def _validate(payload: dict) -> tuple[int, list[dict]]:
 
 
 class PlayniteBridge:
-    def __init__(self, library: Library, port: int):
+    def __init__(self, library: Library, port: int, *, after_sync=None):
+        self.after_sync = after_sync
         self.library = library
         self.owner = library.binding.owner
         self.db = library.db
@@ -156,6 +157,8 @@ class PlayniteBridge:
             raise web.HTTPConflict(text="older snapshot") from None
         except (ValueError, TypeError, RecursionError, OverflowError):
             raise web.HTTPBadRequest(text="invalid snapshot") from None
+        if self.after_sync:
+            self.after_sync()
         return web.json_response(result, headers={"Cache-Control": "no-store"})
 
     async def ingest(self, digest: str, payload: dict) -> dict[str, Any]:
@@ -247,10 +250,10 @@ class PlayniteBridge:
                 "shelf": shelf,
                 # Display-only directory overrides. The PC never writes these into game metadata.
                 "links": {
-                    g["id"]: g["manual"]
+                    g["id"]: g["manual"] if g["manual"] is not None else f"{r['vndb']} {r['bgm']}"
                     for r in view["entries"]
                     for g in r["local"]
-                    if g["present"] and g["manual"] is not None
+                    if g["present"] and (g["manual"] is not None or g["catalog"])
                 },
             }
 

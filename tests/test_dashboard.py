@@ -98,6 +98,77 @@ class TestDashboard(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(view["library"]["entries"][0]["ref"], entry["id"])
         self.assertNotIn("aliases", view["library"])
 
+    async def test_public_link_lookup_never_uses_titles_or_play_counters(self):
+        bridge = self.rt.bridge
+        token = play._digest(await bridge.issue("pc"))
+        row = game(vndb="", completion="")
+        await bridge.ingest(token, payload(1, [row]))
+        library = self.rt.library
+        view = await library.read(self.owner)
+        self.assertEqual(view["entries"][0]["status"], "recorded")
+        await library.set_status(self.owner, "b13", row["title"], "paused")
+        self.rt.catalog.delay = 0
+        self.rt.catalog.launch()
+        self.assertFalse(self.rt.catalog.running)
+        with self.assertRaises(ValueError):
+            await self.call({"op": "catalog"})
+        self.rt.bangumi.subject = AsyncMock(
+            return_value=SimpleNamespace(id=13, type=4, vndb_id="v4")
+        )
+        await self.call({"op": "catalog", "confirm": True})
+        await self.rt.catalog.task
+        self.assertEqual((await self.call({"op": "catalogStatus"}))["linked"], 1)
+        view = await library.read(self.owner)
+        entry = view["entries"][0]
+        self.assertEqual(
+            (entry["ref"], entry["bgm"], entry["seconds"], entry["status"]),
+            ("v4", "b13", 600, "paused"),
+        )
+        self.assertEqual(await library.exclude(self.owner), {"v4"})
+        self.assertEqual(
+            (await bridge.ingest(token, payload(2, [row])))["links"], {row["id"]: "v4 b13"}
+        )
+        await self.rt.catalog.refresh()
+        self.rt.bangumi.subject.assert_awaited_once_with(13)
+        await library.link(self.owner, row["id"], "v99")
+        self.assertEqual((await library.read(self.owner))["entries"][0]["ref"], "v99")
+        await library.link(self.owner, row["id"], None)
+        self.assertEqual((await library.read(self.owner))["entries"][0]["ref"], "v4")
+        other = game(vndb="v4", bgm="b23", id="l" + "b" * 32)
+        await bridge.ingest(token, payload(3, [row, other]))
+        self.assertEqual(
+            {r["ref"] for r in (await library.read(self.owner))["entries"]}, {"b13", "v4"}
+        )
+        self.assertFalse((await library.read("different-owner"))["entries"])
+
+    async def test_conflicting_catalog_links_and_shutdown(self):
+        subject = module("types.bangumi").BangumiSubject
+
+        def links(*ids):
+            return subject(
+                id=13,
+                type=4,
+                infobox=[{"key": "VNDB", "value": "https://vndb.org/" + v} for v in ids],
+            )
+
+        self.assertEqual(links("v4", "v5").vndb_id, "")
+        self.assertEqual(links("v4", "v4").vndb_id, "v4")
+        self.assertEqual(links("v4/other", "p123").vndb_id, "")
+        bridge = self.rt.bridge
+        token = play._digest(await bridge.issue("pc"))
+        rows = [game(vndb="", bgm=f"b{n}", id="l" + str(n) * 32) for n in [1, 2, 3, 4]]
+        await bridge.ingest(token, payload(1, rows))
+        self.rt.catalog.delay = 0
+        self.rt.bangumi.subject = AsyncMock(side_effect=TimeoutError())
+        self.rt.settings.library.resolve_catalog = True
+        self.rt.catalog.launch()
+        await self.rt.catalog.task
+        self.assertEqual(self.rt.catalog.stats["errors"], 3)
+        self.assertEqual(len((await self.rt.library.read(self.owner))["entries"]), 4)
+        self.rt.catalog.launch()
+        await self.rt.catalog.terminate()
+        self.assertFalse(self.rt.catalog.running)
+
     async def test_themes_and_providers_survive_reload(self):
         for theme in Theme:
             await self.call({"op": "theme", "theme": theme.value})

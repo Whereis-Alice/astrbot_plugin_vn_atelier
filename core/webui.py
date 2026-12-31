@@ -142,6 +142,7 @@ class Dashboard:
             "library": view,
             "states": STATES,
             "device": await rt.bridge.status(),
+            "catalog": rt.catalog.status(),
             "watches": watches,
             "targets": targets,
             "sections": NAMES,
@@ -337,6 +338,15 @@ class Dashboard:
             return {}
         if not owner:
             raise ValueError("请在插件配置中指定 QQ 账号和私人群")
+        if kind == "catalog":
+            if not rt.settings.bangumi.enabled:
+                raise ValueError("请先启用 Bangumi 数据源")
+            if payload.get("confirm") is not True:
+                raise ValueError("请确认查询公开的 Bangumi 条目编号")
+            rt.catalog.launch(manual=True)
+            return rt.catalog.status()
+        if kind == "catalogStatus":
+            return rt.catalog.status()
         if kind in {"pair", "revoke"}:
             if payload.get("confirm") is not True:
                 raise ValueError("请确认设备操作")

@@ -111,6 +111,8 @@ class BangumiSubject(BaseModel):
 
     @property
     def vndb_id(self) -> str:
+        """Only use a unique direct VN link. Bundles may list several works."""
+        links = set()
         for item in self.infobox:
             for text in infobox_values(item.get("value")):
                 try:
@@ -120,10 +122,10 @@ class BangumiSubject(BaseModel):
                 if (
                     url.scheme in {"http", "https"}
                     and url.hostname in {"vndb.org", "www.vndb.org"}
-                    and re.fullmatch(r"/v[1-9]\d*/?", url.path)
+                    and re.fullmatch(r"/v[1-9][0-9]{0,9}/?", url.path)
                 ):
-                    return url.path.strip("/")
-        return ""
+                    links.add(url.path.strip("/"))
+        return next(iter(links)) if len(links) == 1 else ""
 
 
 class BangumiCharacter(BaseModel):

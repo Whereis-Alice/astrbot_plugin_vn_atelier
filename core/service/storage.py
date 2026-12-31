@@ -21,6 +21,9 @@ CREATE TABLE IF NOT EXISTS games(
     manual TEXT, seconds INTEGER, peak INTEGER, plays INTEGER, last INTEGER,
     completion TEXT, present INTEGER, updated INTEGER, PRIMARY KEY(owner,local)
 );
+CREATE TABLE IF NOT EXISTS catalog_links(
+    owner TEXT, bgm TEXT, vndb TEXT, checked INTEGER, PRIMARY KEY(owner,bgm)
+);
 CREATE TABLE IF NOT EXISTS playdays(
     owner TEXT, local TEXT, day TEXT, seconds INTEGER, PRIMARY KEY(owner,day,local)
 );

@@ -193,8 +193,8 @@ async def main():
                     {
                         "id": "l" + f"{i:032x}",
                         "title": name,
-                        "vndb": f"v{i + 1}" if i != 2 else "",
-                        "bgm": "",
+                        "vndb": f"v{i + 1}" if i not in {2, 12} else "",
+                        "bgm": "b13" if i == 12 else "",
                         "seconds": (57 - i * 4) * 1800,
                         "plays": 20 - i,
                         "last": now - 86400 * i,
@@ -231,6 +231,11 @@ async def main():
                 await closed()
                 await page.wait_for_function('d.library.entries.some(g=>g.status==="paused")')
                 await nav("pc")
+                rt.bangumi.subject = AsyncMock(return_value=NS(id=13, type=4, vndb_id="v45"))
+                await act("catalog")
+                await act("confirm")
+                await closed()
+                await page.wait_for_function('d.library.entries.some(g=>g.ref==="v45")')
                 await click(".gameRow[data-game]")
                 await act("match")
                 await loc("#term").fill("v301")

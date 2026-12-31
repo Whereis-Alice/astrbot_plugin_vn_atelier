@@ -379,6 +379,7 @@ class LibrarySettings:
     group: str = ""
     account: str = ""
     port: int = 0
+    resolve_catalog: bool = False
 
 
 @dataclass(slots=True)
@@ -607,7 +608,9 @@ class Settings:
         if translation.enabled and not translation.providers:
             problems.append("推送翻译尚未选择供应商，将保留原文")
         return cls(
-            library=LibrarySettings(adapter, group, account, port),
+            library=LibrarySettings(
+                adapter, group, account, port, _as_bool(lib.get("resolveCatalog"), False)
+            ),
             translation=translation,
             basic=basic,
             render=render,

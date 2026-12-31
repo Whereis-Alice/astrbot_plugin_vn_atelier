@@ -44,7 +44,7 @@ https://github.com/Whereis-Alice/astrbot_plugin_vn_atelier
 2. 从 [Releases](https://github.com/Whereis-Alice/astrbot_plugin_vn_atelier/releases/latest) 下载 `.pext`，交给 Playnite 安装。
 3. 打开 AstrBot 插件页中的「Gal 工房 → Playnite」生成设备密钥，在 Playnite 扩展中填写同步地址和密钥，确认同步范围。
 
-只读入选的游戏记录，支持右键纳入、排除和关联作品。首次同步建立累计时长基线，后续新增的游玩时间才进入周报。**指定群内发出的图片对群成员可见**，请使用可信群。
+只读入选的游戏记录，支持右键纳入、排除和关联作品。管理页可根据明确的 Bangumi 外链补全 VNDB 编号。首次同步建立累计时长基线，后续新增的游玩时间才进入周报。**指定群内发出的图片对群成员可见**，请使用可信群。
 
 ### 管理推送与翻译
 

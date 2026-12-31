@@ -620,6 +620,12 @@
         "type": "string",
         "default": ""
       },
+      "resolveCatalog": {
+        "description": "同步后核对 Bangumi 作品的 VNDB 外链",
+        "type": "bool",
+        "default": false,
+        "hint": "向 Bangumi 查询公开条目编号，只补充唯一的 VNDB 作品链接。不会发送本地标题、账号或游玩记录，也不会写回 Playnite 元数据。"
+      },
       "port": {
         "description": "仅本机监听的同步端口",
         "type": "int",

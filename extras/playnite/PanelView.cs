@@ -90,7 +90,7 @@ namespace GalAtelier
         static string Hours(long seconds) => (seconds/3600.0).ToString("0.0") + " h";
         static readonly Dictionary<string,string> Labels = new Dictionary<string,string> {
             { "wish","想玩" },{ "done","玩过" },{ "paused","搁置" },{ "owned","已入库" },
-            { "playing","在玩" },{ "dropped","弃坑" },{ "saved","收藏" },{ "","本地" }
+            { "playing","在玩" },{ "dropped","弃坑" },{ "recorded","有记录" },{ "saved","收藏" },{ "","本地" }
         };
         static Brush BackgroundArt()
         {
@@ -199,7 +199,7 @@ namespace GalAtelier
                         Row(work.title, (key == "" ? "未关联" : key) + "   ·   " + Hours((long)work.seconds) + "   ·   " + work.plays + " 次" +
                             (work.last <= 0 ? "" : "   ·   最近 " + DateTimeOffset.FromUnixTimeSeconds(work.last).LocalDateTime.ToString("MM-dd HH:mm")),
                             marks.TryGetValue(work.id, out string status) ? status :
-                            work.completion != "" ? work.completion : work.seconds > 0 ? "playing" : "owned", work.id);
+                            work.completion != "" ? work.completion : (work.seconds > 0 || work.plays > 0) ? "recorded" : "owned", work.id);
                     }
                 }
                 else

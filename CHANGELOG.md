@@ -2,6 +2,13 @@
 
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [v5.0.1] - 2026-12-31
+
+- Playnite 同步和个人书架区分「有游玩记录」与「在玩」，不再根据累计时长推断正在游玩。
+- 支持核对本机游戏已有的 Bangumi 编号，仅用明确且无冲突的 VNDB 作品外链补全目录。保留原始数据、手动关联和所有游玩时长。可选择在同步后自动核对。
+- 管理页增加核对进度和编号来源，在新版 AstrBot 中显示中文页面名与图标。
+- 配套 Playnite 扩展更新状态展示。安装包和校验值见本页附件，使用方法见[联动指南](https://github.com/Whereis-Alice/astrbot_plugin_vn_atelier/blob/main/docs/playnite.md)。
+
 ## [v5.0.0] - 2026-12-31
 
 ### QQ 与个人游戏库

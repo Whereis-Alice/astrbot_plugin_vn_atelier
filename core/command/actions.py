@@ -18,7 +18,10 @@ from .bangumi import BangumiCommand
 from .base import BaseCommand, card, gallery, group, panel, row
 from .vndb_id import VndbIdCommand
 
-STATUS = {**{v: k for k, v in STATES.items() if k not in {"owned", "saved"}}, "跟随": "auto"}
+STATUS = {
+    **{v: k for k, v in STATES.items() if k not in {"owned", "saved", "recorded"}},
+    "跟随": "auto",
+}
 LIBRARY = {"游戏库", "时长", "本周", "最近", "挑一部", "关注列表"}
 DISCOVER = {"找", "换一批", "更短", "类似"}
 WATCH = {"关注", "取消关注", "静默", "恢复提醒"}
@@ -111,7 +114,8 @@ class ActionCommand(BaseCommand):
             items = [
                 r
                 for r in items
-                if value.casefold() in r["title"].casefold() or r["ref"] == value.lower()
+                if value.casefold() in r["title"].casefold()
+                or value.lower() in {r["ref"], r.get("bgm")}
             ]
         groups = []
         for item in items[(page - 1) * 8 : page * 8]:
